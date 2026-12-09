@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.29.4 (Aufgabe 75 · Zählung wie WF1 v2.16.0, ohne namen_pflicht/tag_unterkunft/tag_links)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.29.5 (L-WW-134 · PDF-Vorschau mit Versionskennung)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -210,6 +210,13 @@ function parseGoogleAddress(addr){
   return {ort:'',plz:''};
 }
 
+// v0.29.5 (Brief e→b 2026-12-08, L-WW-134): Kandidaten-PDF liegt unter festem Dateinamen und wird mit
+// max-age 7 Tage ausgeliefert. Anzeige-URL bekommt deshalb ?v=<kandidat_generated_at>. Ohne Zeitstempel
+// bleibt die URL unverändert. Nur Anzeige — kandidat_pdf_url im Sheet bleibt ohne Query.
+function pdfVersionUrl(url,v){
+  if(!url||!v) return url||'';
+  return url+(url.indexOf('?')>=0?'&':'?')+'v='+encodeURIComponent(v);
+}
 function safeJson(v,fallback){
   if(v===null||v===undefined||v==='') return fallback;
   if(typeof v==='object') return v;
@@ -1637,7 +1644,7 @@ function App(){
   const[freigabe,setFreigabe]=useState({status:'',reise_id:'',kandidat_pdf_url:'',kandidat_generated_at:'',freigabe_kurator_at:'',freigabe_admin_at:'',pdf_url:''});
   const[lastSeenKandidatAt,setLastSeenKandidatAt]=useState('');   // F5: Referenz für Abweisungs-Erkennung (K-A1)
   // v0.22.0 (P8): neue PDF-Quelle → Spinner wieder anzeigen, bis das load-Event des iframes feuert.
-  useEffect(()=>{setPdfFrameLoaded(false);},[freigabe.kandidat_pdf_url,freigabe.pdf_url]);
+  useEffect(()=>{setPdfFrameLoaded(false);},[freigabe.kandidat_pdf_url,freigabe.pdf_url,freigabe.kandidat_generated_at]); // v0.29.5: auch bei neuer Versionskennung
   const[correctionMode,setCorrectionMode]=useState(false);        // F4: Quelle korrigieren + neuer Lauf (Entwurfs-Achse)
   const[promoteBusy,setPromoteBusy]=useState('');                 // '' | 'kurator_freigabe' | 'golive' | 'entsperren' | 'refresh'
   const[pdfFrameLoaded,setPdfFrameLoaded]=useState(false);        // v0.22.0 (P8): iframe-load-Event empfangen? Reset bei URL-Wechsel (Effect unten).
@@ -4490,7 +4497,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.29.4 (Aufgabe 75 · Zählung wie WF1 v2.16.0, ohne namen_pflicht/tag_unterkunft/tag_links)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.29.5 (L-WW-134 · PDF-Vorschau mit Versionskennung)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -4708,7 +4715,8 @@ function App(){
           Status-aktualisieren (F5). Kein Editier-Element hier (Brief §b1). */}
       {!showJson&&((tab==='trip'||tab==='tage')||(tab==='bilder'&&splitActive))&&freigabe.status&&(()=>{
         const st=freigabe.status;
-        const pdfShown=freigabe.kandidat_pdf_url||freigabe.pdf_url||'';
+        // v0.29.5 (L-WW-134): Vorschau und Öffnen-Knopf laden die versionierte URL (A=b, Steffen 2026-12-09).
+        const pdfShown=freigabe.kandidat_pdf_url?pdfVersionUrl(freigabe.kandidat_pdf_url,freigabe.kandidat_generated_at):(freigabe.pdf_url||'');
         const istKandidat=st==='kandidat';
         const nichtVeroeffentlicht=st==='kandidat'||st==='kurator_freigegeben';
         // v0.22.0 (P2): Veraltet-Erkennung ohne Heuristik — Kandidat liegt vor, aber die Entwurfs-Achse
@@ -5080,7 +5088,7 @@ function App(){
         </Section>
 
         <Section title="Persönliche Erfahrung" icon="💬" open={openSections.persoenlich} onToggle={()=>toggleSection('persoenlich')}>
-          <Field label="Persönliche Erfahrung" badge="PFLICHT" mark={mk('persoenliche_erfahrung')}><TA placeholder="Wann warst du dort? Was war das Besondere?" rows={4} value={trip.persoenliche_erfahrung} onChange={v=>setT('persoenliche_erfahrung',v)}/></Field>
+          <Field label="Persönliche Erfahrung (Erscheint wörtlich im Reise-PDF)" badge="PFLICHT" mark={mk('persoenliche_erfahrung')}><TA placeholder="Erscheint wörtlich im Reise-PDF unter ‚Aus Whisperer-Sicht‘. 2–4 Sätze in Ich-Form: Was macht diese Reise für dich besonders? Keine Angaben dazu, wie oft oder wann du dort warst." rows={4} value={trip.persoenliche_erfahrung} onChange={v=>setT('persoenliche_erfahrung',v)}/></Field>
           {/* v0.19.5 (Aufgabe 47, Weg C): rein empfehlender statischer Hinweis am Top-Level-Feld (F1=a).
               Keine Validierung, keine Sperre — Feld bleibt als Fallback („Ort unklar") voll bedienbar.
               Enthält die manuelle Doppelbefüllungs-Regel bis c-Dedupe/Aufgabe 48 (F2=a, MASTER §6). */}
