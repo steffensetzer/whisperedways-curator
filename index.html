@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.30.0 (Aufgabe 81 · Reiter Endredaktion · Vorschau-Breite ziehbar)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.30.1 (Aufgabe 81 · Endredaktion · Art-Erklärung)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1576,6 +1576,13 @@ const KORR_HILFE_ALT='Text genau so, wie er im PDF steht; nicht über Fettdruck 
 const KORR_HILFE_KURZ='Kurze Ausschnitte (z. B. „30 Min.“) nur mit Angabe des Tages; nach einem neuen Textlauf können sie mehrdeutig werden.';
 const KORR_HILFE_NEU='Zum Streichen angrenzenden Text mit in alt und neu aufnehmen (z. B. alt „erlebt – in der Bar …“, neu „erlebt.“).';
 const KORR_LEER={nr:null,tag:'',alt:'',neu:'',art:'',notiz:''};
+// v0.30.1: Bedeutung der Art (Konzept Prüf- und Korrekturablauf §3, Korrekturliste Andalusien). Nur Einordnung,
+// ohne Einfluss auf das Anwenden.
+const KORR_ART={
+  a:{label:'Widerspruch zur Eingabe',bsp:'z. B. „reserviert“ statt „selbst reservieren“'},
+  b:{label:'Sachfrage',bsp:'z. B. Herkunftsangabe beim Käse'},
+  c:{label:'Regel-/Stilfehler',bsp:'z. B. Wir-Stimme, Phrasen, Wiederholungen'}
+};
 
 // Adapter. Regel b: Antwort ohne ok:true = Fehler (n8n liefert Prüffehler als HTTP 200 mit leerem Body).
 // HTTP-Status wird mitgegeben, damit die Abnahme prüfen kann, ob 404/409/422 ankommen ([UNSICHER, c]).
@@ -1698,7 +1705,7 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
         <td style={td}>{(p.tag===''||p.tag===null||p.tag===undefined)?<span style={{color:'#999'}}>ganz</span>:p.tag}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.alt}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.neu}</td>
-        <td style={td}>{p.art||''}</td>
+        <td style={td} title={p.art&&KORR_ART[p.art]?p.art+' – '+KORR_ART[p.art].label:''}>{p.art?<span style={{borderBottom:KORR_ART[p.art]?'1px dotted #999':'none',cursor:KORR_ART[p.art]?'help':'default'}}>{p.art}</span>:''}</td>
         <td style={td}>{p.quelle||''}</td>
         <td style={td}><KorrStatusBadge status={p.status}/>{p.angewendet_am&&<div style={{fontSize:10,color:'#999',marginTop:3}}>{ts(p.angewendet_am)}</div>}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:180,color:'#666'}}>{p.notiz||''}</td>
@@ -1767,7 +1774,7 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
         <span>Paar ist angewendet: <b>alt</b>, <b>neu</b> und <b>tag</b> sind gesperrt. Änderbar sind nur Art und Notiz.</span>
         <button onClick={()=>nachkorrektur(editPaar)} style={smallBtn('#fff','var(--coral)','var(--coral-light)')}>Nachkorrektur als neues Paar</button>
       </div>}
-      <div style={{display:'grid',gridTemplateColumns:'110px 1fr',gap:12,marginBottom:10}}>
+      <div style={{display:'grid',gridTemplateColumns:'110px 1fr',gap:12,marginBottom:10,alignItems:'start'}}>
         <div>
           <label style={lbl}>Tag</label>
           <input value={form.tag} readOnly={gesperrt} onChange={e=>setForm(f=>({...f,tag:e.target.value}))} placeholder="ganz" style={{...inp,...(gesperrt?ro:{})}}/>
@@ -1775,9 +1782,10 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
         </div>
         <div>
           <label style={lbl}>Art</label>
-          <select value={form.art} onChange={e=>setForm(f=>({...f,art:e.target.value}))} style={{...inp,width:'auto',minWidth:90}}>
-            <option value="">—</option><option value="a">a</option><option value="b">b</option><option value="c">c</option>
+          <select value={form.art} onChange={e=>setForm(f=>({...f,art:e.target.value}))} style={{...inp,width:'auto',minWidth:230}}>
+            <option value="">—</option>{['a','b','c'].map(k=><option key={k} value={k}>{k} – {KORR_ART[k].label}</option>)}
           </select>
+          <div style={hint}>Optional, nur zur Einordnung: {['a','b','c'].map(k=><span key={k}><b>{k}</b> {KORR_ART[k].label} ({KORR_ART[k].bsp}){k!=='c'?' · ':''}</span>)}</div>
         </div>
       </div>
       <div style={{marginBottom:10}}>
@@ -4771,7 +4779,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.30.0 (Aufgabe 81 · Reiter Endredaktion · Vorschau-Breite ziehbar)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.30.1 (Aufgabe 81 · Endredaktion · Art-Erklärung)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
