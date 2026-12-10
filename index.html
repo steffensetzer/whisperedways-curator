@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.29.5 (L-WW-134 · PDF-Vorschau mit Versionskennung)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.30.0 (Aufgabe 81 · Reiter Endredaktion · Vorschau-Breite ziehbar)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1549,6 +1549,260 @@ function BilderTab({reiseId,reiseOrt,tage,kandidatGeneratedAt,role,userId,apiBas
   </div>;
 }
 
+// ===================== v0.30.0: AUFGABE 81 — TAB „ENDREDAKTION" (Korrekturpaare, WF3KORR) =====================
+// Brief e→b 2026-12-09 + NACHTRAG e→b 2026-12-09 (Webhook live, e-D250). Kontrakt c §5a
+// (UEBERGABE_WW-CS_TeilB-WF3KORR-Kontrakt-zur-Abstimmung_2026-12-09.md) und Bau-Übergabe c §3.
+// Ein Webhook `ww-korrektur` mit action-Dispatch get|speichern|status|anwenden. Kein Mock (E3=a, Steffen 2026-12-10).
+// Sichtbar nur für admin/curator_master und nur mit Kandidat (freigabe_status kandidat|kurator_freigegeben).
+const korrekturBaseFrom=(apiBase)=>apiBase.replace(/\/reise-api-ww-v2\/?$/,'')+'/ww-korrektur';
+
+const KORR_STATUS_META={
+  angewendet:     {label:'angewendet',     bg:'#E8F5E9', border:'var(--green)', fg:'#2E7D32'},
+  nicht_gefunden: {label:'nicht gefunden', bg:'#FFEBEE', border:'var(--red)',   fg:'var(--red)'},
+  mehrdeutig:     {label:'mehrdeutig',     bg:'#FFEBEE', border:'var(--red)',   fg:'var(--red)'},
+  freigegeben:    {label:'freigegeben',    bg:'#F5F5F5', border:'#BDBDBD',      fg:'#555'},
+  vorgeschlagen:  {label:'vorgeschlagen',  bg:'var(--yellow)', border:'#E6D9A8', fg:'#8B7000'},
+  verworfen:      {label:'verworfen',      bg:'#EEEEEE', border:'#CCCCCC',      fg:'#999'}
+};
+// Strukturierte Fehler (Kontrakt §5a, Bau-Übergabe c §4) → lesbarer Hinweis.
+const KORR_FEHLER={
+  reise_unbekannt:'Reise im Sheet nicht gefunden.',
+  paar_unbekannt:'Paar nicht gefunden — Liste neu laden.',
+  text_leer:'Kein Text vorhanden, auf den Korrekturen angewendet werden können.',
+  ziel_unzulaessig:'Zielfeld nicht zulässig (v1 nur content_html).',
+  paar_angewendet:'Paar ist angewendet — alt, neu und tag sind gesperrt. Bitte „Nachkorrektur als neues Paar“ nutzen.'
+};
+const KORR_HILFE_ALT='Text genau so, wie er im PDF steht; nicht über Fettdruck oder Links hinweg. Bei „mehrdeutig“ längeren Ausschnitt oder Tag angeben.';
+const KORR_HILFE_KURZ='Kurze Ausschnitte (z. B. „30 Min.“) nur mit Angabe des Tages; nach einem neuen Textlauf können sie mehrdeutig werden.';
+const KORR_HILFE_NEU='Zum Streichen angrenzenden Text mit in alt und neu aufnehmen (z. B. alt „erlebt – in der Bar …“, neu „erlebt.“).';
+const KORR_LEER={nr:null,tag:'',alt:'',neu:'',art:'',notiz:''};
+
+// Adapter. Regel b: Antwort ohne ok:true = Fehler (n8n liefert Prüffehler als HTTP 200 mit leerem Body).
+// HTTP-Status wird mitgegeben, damit die Abnahme prüfen kann, ob 404/409/422 ankommen ([UNSICHER, c]).
+function useKorrekturEndpoint({apiBase,headerName,headerValue,userId,role}){
+  return useCallback(async(action,payload)=>{
+    const body={action,role,user_id:userId,...payload};
+    const headers={'Content-Type':'application/json'};
+    if(headerName&&headerValue) headers[headerName]=headerValue;
+    const res=await fetch(korrekturBaseFrom(apiBase),{method:'POST',headers,body:JSON.stringify(body)});
+    const txt=await res.text(); let data=null; try{data=JSON.parse(txt);}catch{data=null;}
+    if(!data||typeof data!=='object'||data.ok!==true){
+      const code=data&&data.fehler;
+      const msg=code?(KORR_FEHLER[code]||code):(txt?txt.substring(0,150):'Leere Antwort — Eingabe vom Server abgewiesen (Prüffehler).');
+      const err=new Error(msg+' (HTTP '+res.status+(code?', '+code:'')+')');
+      err.fehler=code||''; err.http=res.status;
+      throw err;
+    }
+    return data;
+  },[apiBase,headerName,headerValue,userId,role]);
+}
+
+function KorrStatusBadge({status}){
+  const m=KORR_STATUS_META[status]||{label:status||'—',bg:'#F5F5F5',border:'#CCC',fg:'#555'};
+  return <span style={{display:'inline-block',padding:'2px 8px',borderRadius:10,fontSize:11,fontWeight:700,background:m.bg,border:'1px solid '+m.border,color:m.fg,whiteSpace:'nowrap'}}>{m.label}</span>;
+}
+
+function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onApplied}){
+  const korr=useKorrekturEndpoint({apiBase,headerName,headerValue,userId,role});
+  const[data,setData]=useState(null);        // Antwort `get`: {ziel_feld, paare:[…]}
+  const[loading,setLoading]=useState(false);
+  const[busy,setBusy]=useState('');          // 'speichern' | 'status:<nr>' | 'anwenden'
+  const[toast,setToast]=useState(null);
+  const[form,setForm]=useState(KORR_LEER);
+  const[formErr,setFormErr]=useState('');
+  const[showVerworfen,setShowVerworfen]=useState(false);
+  const[ergebnis,setErgebnis]=useState(null); // letzte Antwort `anwenden`
+  const showToast=(kind,msg)=>{setToast({kind,msg});setTimeout(()=>setToast(null),kind==='err'?10000:6000);};
+
+  const reload=useCallback(async()=>{
+    if(!reiseId) return;
+    setLoading(true);
+    try{const res=await korr('get',{reise_id:reiseId}); setData(res);}
+    catch(e){showToast('err','Laden fehlgeschlagen: '+e.message);}
+    setLoading(false);
+  },[reiseId,korr]);
+  useEffect(()=>{reload();},[reload]);
+
+  const paare=((data&&data.paare)||[]).slice().sort((a,b)=>(Number(a.nr)||0)-(Number(b.nr)||0));
+  const aktiv=paare.filter(p=>p.status!=='verworfen');
+  const verworfen=paare.filter(p=>p.status==='verworfen');
+  const editPaar=form.nr!=null?paare.find(p=>String(p.nr)===String(form.nr)):null;
+  const gesperrt=!!(editPaar&&editPaar.status==='angewendet');
+
+  const bearbeiten=(p)=>{setForm({nr:p.nr,tag:(p.tag===null||p.tag===undefined)?'':String(p.tag),alt:p.alt||'',neu:p.neu||'',art:p.art||'',notiz:p.notiz||''});setFormErr('');};
+  // E4=a: alt = bisheriges neu, tag übernommen; neu, art, notiz leer.
+  const nachkorrektur=(p)=>{setForm({...KORR_LEER,tag:(p.tag===null||p.tag===undefined)?'':String(p.tag),alt:p.neu||''});setFormErr('');};
+  const neuesPaar=()=>{setForm(KORR_LEER);setFormErr('');};
+
+  const speichern=async()=>{
+    // Client-Prüfung (Nachtrag §2 Nr. 1): alt und neu Pflicht, neu nicht leer; tag leer oder ganze Zahl ≥ 1.
+    if(!form.alt.trim()){setFormErr('„alt“ ist Pflicht.');return;}
+    if(!form.neu.trim()){setFormErr('„neu“ darf nicht leer sein. '+KORR_HILFE_NEU);return;}
+    const tagStr=String(form.tag).trim();
+    if(tagStr!==''&&!/^[1-9]\d*$/.test(tagStr)){setFormErr('„tag“ leer lassen (ganzer Text) oder eine Tagesnummer ab 1 angeben.');return;}
+    setFormErr('');
+    const paar={alt:form.alt,neu:form.neu};
+    if(form.nr!=null) paar.nr=form.nr;
+    if(tagStr!=='') paar.tag=parseInt(tagStr,10);
+    if(form.art) paar.art=form.art;
+    paar.notiz=form.notiz||'';
+    setBusy('speichern');
+    try{
+      const res=await korr('speichern',{reise_id:reiseId,paar});
+      showToast('ok',form.nr!=null?'Paar Nr. '+form.nr+' gespeichert.':'Paar angelegt'+(res.paar&&res.paar.nr?' (Nr. '+res.paar.nr+')':'')+'.');
+      setForm(KORR_LEER);
+      await reload(); // Nachtrag §2 Nr. 3: Status kann serverseitig auf freigegeben zurückfallen.
+    }catch(e){showToast('err','Speichern fehlgeschlagen: '+e.message);}
+    finally{setBusy('');}
+  };
+
+  const setStatus=async(p,status)=>{
+    setBusy('status:'+p.nr);
+    try{await korr('status',{reise_id:reiseId,nr:p.nr,status}); showToast('ok','Paar Nr. '+p.nr+': '+status+'.'); await reload();}
+    catch(e){showToast('err','Statusänderung fehlgeschlagen: '+e.message);}
+    finally{setBusy('');}
+  };
+
+  const anwenden=async()=>{
+    setBusy('anwenden'); setErgebnis(null);
+    try{
+      const res=await korr('anwenden',{reise_id:reiseId});
+      setErgebnis(res);
+      const n=(res.ergebnis||[]).length, ok=(res.ergebnis||[]).filter(r=>r.status==='angewendet').length;
+      showToast(ok===n?'ok':'err','Angewendet: '+ok+' von '+n+'. Landingpage: '+(res.landingpage||'—')+'.');
+      if(onApplied) onApplied(res.kandidat_pdf_url||'');
+      await reload();
+    }catch(e){showToast('err','Anwenden fehlgeschlagen: '+e.message);}
+    finally{setBusy('');}
+  };
+
+  if(!reiseId) return <div style={{padding:'30px 4px',color:'#888',fontSize:14}}>Noch keine Reise mit <code>reise_id</code> geladen.</div>;
+
+  const card={background:'var(--beige-light)',border:'1px solid #E0E0E0',borderRadius:8,padding:16,marginBottom:16};
+  const head={fontFamily:"'Playfair Display',Georgia,serif",fontSize:15,color:'var(--sage)',fontWeight:700,marginBottom:10};
+  const lbl={display:'block',fontSize:12,fontWeight:700,color:'var(--anthrazit)',marginBottom:4};
+  const inp={width:'100%',padding:'8px 10px',border:'1px solid #CCC',borderRadius:6,fontSize:13,fontFamily:'inherit',boxSizing:'border-box'};
+  const ro={background:'#EEE',color:'#777',cursor:'not-allowed'};
+  const hint={fontSize:11,color:'#888',marginTop:4,lineHeight:1.4};
+  const smallBtn=(bg,fg,bd)=>({background:bg,color:fg,border:'1px solid '+bd,borderRadius:6,padding:'3px 8px',fontSize:11,fontWeight:600,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'});
+  const th={textAlign:'left',padding:'6px 8px',fontSize:11,color:'#777',borderBottom:'2px solid #E0E0E0',whiteSpace:'nowrap'};
+  const td={padding:'6px 8px',fontSize:12,verticalAlign:'top',borderBottom:'1px solid #EEE'};
+  const ts=(v)=>{try{return v?new Date(v).toLocaleString('de-DE'):'';}catch{return v||'';}};
+
+  const row=(p)=>{
+    const rot=p.status==='nicht_gefunden'||p.status==='mehrdeutig';
+    const isEdit=form.nr!=null&&String(form.nr)===String(p.nr);
+    return <React.Fragment key={p.nr}>
+      <tr style={{background:isEdit?'#FFF8E6':(p.status==='verworfen'?'#FAFAFA':'transparent'),opacity:p.status==='verworfen'?0.7:1}}>
+        <td style={td}>{p.nr}</td>
+        <td style={td}>{(p.tag===''||p.tag===null||p.tag===undefined)?<span style={{color:'#999'}}>ganz</span>:p.tag}</td>
+        <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.alt}</td>
+        <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.neu}</td>
+        <td style={td}>{p.art||''}</td>
+        <td style={td}>{p.quelle||''}</td>
+        <td style={td}><KorrStatusBadge status={p.status}/>{p.angewendet_am&&<div style={{fontSize:10,color:'#999',marginTop:3}}>{ts(p.angewendet_am)}</div>}</td>
+        <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:180,color:'#666'}}>{p.notiz||''}</td>
+        <td style={{...td,whiteSpace:'nowrap'}}>
+          <div style={{display:'flex',flexDirection:'column',gap:4,alignItems:'flex-start'}}>
+            <button style={smallBtn('#fff','var(--sage-dark)','var(--sage-light)')} onClick={()=>bearbeiten(p)}>Bearbeiten</button>
+            {p.status==='angewendet'&&<button style={smallBtn('#fff','var(--coral)','var(--coral-light)')} onClick={()=>nachkorrektur(p)}>Nachkorrektur</button>}
+            {/* E5=b: Verwerfen nicht bei angewendet (Steffen 2026-12-10, bis Klärung c). */}
+            {p.status!=='angewendet'&&p.status!=='verworfen'&&<button disabled={!!busy} style={smallBtn('#fff','#888','#CCC')} onClick={()=>setStatus(p,'verworfen')}>{busy==='status:'+p.nr?'…':'Verwerfen'}</button>}
+            {(p.status==='verworfen'||p.status==='vorgeschlagen')&&<button disabled={!!busy} style={smallBtn('#fff','var(--sage-dark)','var(--sage-light)')} onClick={()=>setStatus(p,'freigegeben')}>{busy==='status:'+p.nr?'…':'Freigeben'}</button>}
+          </div>
+        </td>
+      </tr>
+      {rot&&<tr><td colSpan={9} style={{...td,paddingTop:0,fontSize:11,color:'var(--red)'}}>{KORR_HILFE_ALT} Wird bei jedem Anwenden und jedem PDF-Lauf erneut versucht.</td></tr>}
+    </React.Fragment>;
+  };
+
+  const ergNr={}; ((ergebnis&&ergebnis.ergebnis)||[]).forEach(r=>{ergNr[r.nr]=r.status;});
+  const phrasen=((ergebnis&&ergebnis.phrasen)||[]).filter(x=>x&&x.treffer&&x.treffer.length);
+
+  return <div>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',marginBottom:14}}>
+      <button disabled={!!busy} onClick={anwenden} style={{background:'var(--coral)',color:'#fff',border:'none',borderRadius:8,padding:'9px 16px',fontSize:13,fontWeight:600,cursor:busy?'wait':'pointer',fontFamily:'inherit'}}>{busy==='anwenden'?'Wendet an und rendert…':'Korrekturen anwenden und Kandidat neu rendern'}</button>
+      <div style={{fontSize:12,color:'#888'}}>{data&&data.ziel_feld?<>Ziel: <code>{data.ziel_feld}</code></>:''} <button onClick={reload} disabled={loading} style={{...smallBtn('#fff','#666','#CCC'),marginLeft:8}}>{loading?'Lädt…':'Neu laden'}</button></div>
+    </div>
+
+    {busy==='anwenden'&&<div style={{...card,display:'flex',alignItems:'center',gap:10,background:'#FFF8E6',borderColor:'#E6D9A8'}}>
+      <span style={{width:18,height:18,border:'3px solid rgba(122,139,111,0.3)',borderTopColor:'var(--sage)',borderRadius:'50%',animation:'ww-spin 0.8s linear infinite'}}></span>
+      <span style={{fontSize:13}}>Korrekturen werden angewendet, Kandidat und ggf. Landingpage neu gerendert. Das kann einige Minuten dauern.</span>
+    </div>}
+
+    {ergebnis&&<div style={card}>
+      <div style={head}>Ergebnis des letzten Anwendens</div>
+      <div style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:8}}>
+        {(ergebnis.ergebnis||[]).map(r=><span key={r.nr} style={{fontSize:12}}>Nr. {r.nr} <KorrStatusBadge status={r.status}/></span>)}
+        {!(ergebnis.ergebnis||[]).length&&<span style={{fontSize:12,color:'#888'}}>Keine anwendbaren Paare.</span>}
+      </div>
+      <div style={{fontSize:12,color:'#666'}}>Landingpage: <b>{ergebnis.landingpage||'—'}</b></div>
+      {phrasen.length>0&&<div style={{marginTop:8,padding:'8px 10px',background:'var(--yellow)',border:'1px solid #E6D9A8',borderRadius:6,fontSize:12,color:'#8B7000'}}>
+        Hinweis harte Phrasen im neuen Text: {phrasen.map(x=><span key={x.nr} style={{marginRight:10}}>Nr. {x.nr}: {x.treffer.join(', ')}</span>)}
+      </div>}
+    </div>}
+
+    <div style={card}>
+      <div style={head}>Korrekturpaare</div>
+      {loading&&!data&&<div style={{color:'#888',fontSize:13}}>Lade Paare…</div>}
+      {data&&!paare.length&&<div style={{color:'#888',fontSize:13}}>Noch keine Paare angelegt.</div>}
+      {paare.length>0&&<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',background:'#fff'}}>
+        <thead><tr>{['Nr','Tag','alt','neu','Art','Quelle','Status','Notiz',''].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead>
+        <tbody>
+          {aktiv.map(row)}
+          {verworfen.length>0&&<tr><td colSpan={9} style={{...td,background:'#F5F5F5'}}>
+            <button onClick={()=>setShowVerworfen(v=>!v)} style={{background:'none',border:'none',color:'#888',fontSize:12,cursor:'pointer',fontFamily:'inherit',padding:0}}>{showVerworfen?'▾':'▸'} Verworfene Paare ({verworfen.length})</button>
+          </td></tr>}
+          {showVerworfen&&verworfen.map(row)}
+        </tbody>
+      </table></div>}
+    </div>
+
+    <div style={card}>
+      <div style={{...head,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+        <span>{form.nr!=null?'Paar Nr. '+form.nr+' bearbeiten':'Neues Paar anlegen'}</span>
+        {form.nr!=null&&<button onClick={neuesPaar} style={smallBtn('#fff','#666','#CCC')}>Abbrechen / neues Paar</button>}
+      </div>
+      {gesperrt&&<div style={{marginBottom:10,padding:'8px 12px',background:'#E8F5E9',border:'1px solid var(--green)',borderRadius:6,fontSize:12,color:'#2E7D32',display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <span>Paar ist angewendet: <b>alt</b>, <b>neu</b> und <b>tag</b> sind gesperrt. Änderbar sind nur Art und Notiz.</span>
+        <button onClick={()=>nachkorrektur(editPaar)} style={smallBtn('#fff','var(--coral)','var(--coral-light)')}>Nachkorrektur als neues Paar</button>
+      </div>}
+      <div style={{display:'grid',gridTemplateColumns:'110px 1fr',gap:12,marginBottom:10}}>
+        <div>
+          <label style={lbl}>Tag</label>
+          <input value={form.tag} readOnly={gesperrt} onChange={e=>setForm(f=>({...f,tag:e.target.value}))} placeholder="ganz" style={{...inp,...(gesperrt?ro:{})}}/>
+          <div style={hint}>leer = ganzer Text</div>
+        </div>
+        <div>
+          <label style={lbl}>Art</label>
+          <select value={form.art} onChange={e=>setForm(f=>({...f,art:e.target.value}))} style={{...inp,width:'auto',minWidth:90}}>
+            <option value="">—</option><option value="a">a</option><option value="b">b</option><option value="c">c</option>
+          </select>
+        </div>
+      </div>
+      <div style={{marginBottom:10}}>
+        <label style={lbl}>alt <span style={{color:'var(--red)'}}>*</span></label>
+        <textarea value={form.alt} readOnly={gesperrt} onChange={e=>setForm(f=>({...f,alt:e.target.value}))} rows={3} style={{...inp,resize:'vertical',...(gesperrt?ro:{})}}/>
+        <div style={hint}>{KORR_HILFE_ALT}<br/>{KORR_HILFE_KURZ}</div>
+      </div>
+      <div style={{marginBottom:10}}>
+        <label style={lbl}>neu <span style={{color:'var(--red)'}}>*</span></label>
+        <textarea value={form.neu} readOnly={gesperrt} onChange={e=>setForm(f=>({...f,neu:e.target.value}))} rows={3} style={{...inp,resize:'vertical',...(gesperrt?ro:{})}}/>
+        <div style={hint}>Darf nicht leer sein. {KORR_HILFE_NEU}</div>
+      </div>
+      <div style={{marginBottom:12}}>
+        <label style={lbl}>Notiz</label>
+        <input value={form.notiz} onChange={e=>setForm(f=>({...f,notiz:e.target.value}))} style={inp}/>
+      </div>
+      {formErr&&<div style={{marginBottom:10,padding:'8px 12px',background:'#FFEBEB',border:'1px solid #E0BEBE',borderRadius:6,fontSize:12,color:'var(--red)'}}>{formErr}</div>}
+      <button disabled={!!busy} onClick={speichern} style={{background:'var(--sage)',color:'#fff',border:'none',borderRadius:8,padding:'9px 16px',fontSize:13,fontWeight:600,cursor:busy?'wait':'pointer',fontFamily:'inherit'}}>{busy==='speichern'?'Speichert…':(form.nr!=null?'Änderung speichern':'Paar anlegen')}</button>
+      {form.nr==null&&<span style={{marginLeft:10,fontSize:11,color:'#888'}}>Neue Paare starten mit Status „freigegeben“; wirksam erst nach „Korrekturen anwenden“.</span>}
+    </div>
+
+    {toast&&<div style={{position:'fixed',top:70,right:20,maxWidth:420,background:toast.kind==='ok'?'#E8F5E9':'#FFEBEE',border:'1px solid '+(toast.kind==='ok'?'#6B8E5A':'var(--red)'),color:toast.kind==='ok'?'#2E7D32':'var(--red)',borderRadius:8,padding:'10px 14px',fontSize:13,zIndex:3000,boxShadow:'0 4px 14px rgba(0,0,0,0.12)'}}>{toast.msg}</div>}
+  </div>;
+}
+
 function App(){
   // Config (mit localStorage-Persistenz)
   const[apiBase,setApiBase]=useState(ls('apiBase','https://n8n-ww.fanbuch.de/webhook/reise-api-ww-v2'));
@@ -1662,6 +1916,22 @@ function App(){
     setIsWideForSplit(mq.matches);
     return()=>{if(mq.removeEventListener) mq.removeEventListener('change',onChange); else mq.removeListener(onChange);};
   },[]);
+  // === v0.30.0: Split-Panel-Breite ziehbar (Trennlinie). Breite in px, pro Browser gemerkt (localStorage, try/catch). ===
+  const SPLIT_LEFT_MIN=480, SPLIT_RIGHT_MIN=360;
+  const[splitW,setSplitW]=useState(()=>{try{const v=parseInt(window.localStorage.getItem('ww_split_panel_w'),10);return v>0?v:null;}catch{return null;}});
+  const[splitDrag,setSplitDrag]=useState(false);
+  useEffect(()=>{
+    if(!splitDrag) return;
+    const clampW=x=>Math.max(SPLIT_RIGHT_MIN,Math.min(window.innerWidth-SPLIT_LEFT_MIN,x));
+    const onMove=e=>{setSplitW(Math.round(clampW(window.innerWidth-e.clientX)));};
+    const onUp=()=>{setSplitDrag(false);};
+    window.addEventListener('pointermove',onMove); window.addEventListener('pointerup',onUp);
+    return()=>{window.removeEventListener('pointermove',onMove); window.removeEventListener('pointerup',onUp);};
+  },[splitDrag]);
+  useEffect(()=>{
+    if(splitDrag) return;
+    try{if(splitW) window.localStorage.setItem('ww_split_panel_w',String(splitW)); else window.localStorage.removeItem('ww_split_panel_w');}catch{}
+  },[splitW,splitDrag]);
   // === v0.17.0: Admin-Tab — globaler Wortbudget-Default (L-WW-67 §2) ===
   const[wortbudget,setWortbudget]=useState(()=>wbCanonical(WB_DEFAULT));
   const[wbLoaded,setWbLoaded]=useState(false);     // GET /config-wortbudget einmal geholt?
@@ -4470,7 +4740,9 @@ function App(){
   // weil das Admin-Config-Panel einen "Modus: JSON-Vorschau"-Schalter hat, der den
   // Save-Handler in den JSON-Vorschau-Modus zwingt. Dieser Pfad ist Admin-only und
   // verlässt die Vorschau über den "← Zurück zum Formular"-Button im JSON-View.
-  const tabs=[{id:'whisperer',label:'Whisperer-Profil',icon:'👤'},{id:'trip',label:'Reise-Eingabe',icon:'✈️'},{id:'tage',label:'Tagesplanung',icon:'📅'},...(canManage?[{id:'interview',label:'Interview',icon:'🎙️'},{id:'bilder',label:'Bilder',icon:'🖼️'},{id:'admin',label:'Admin',icon:'⚙️'}]:[])];
+  // v0.30.0 (Aufgabe 81): Reiter „Endredaktion“ nur für admin/curator_master und nur mit Kandidat.
+  const korrekturErlaubt=canManage&&!!freigabe.reise_id&&(freigabe.status==='kandidat'||freigabe.status==='kurator_freigegeben');
+  const tabs=[{id:'whisperer',label:'Whisperer-Profil',icon:'👤'},{id:'trip',label:'Reise-Eingabe',icon:'✈️'},{id:'tage',label:'Tagesplanung',icon:'📅'},...(canManage?[{id:'interview',label:'Interview',icon:'🎙️'},{id:'bilder',label:'Bilder',icon:'🖼️'},...(korrekturErlaubt?[{id:'korrektur',label:'Endredaktion',icon:'✏️'}]:[]),{id:'admin',label:'Admin',icon:'⚙️'}]:[])];
 
   // Render-Gate: ohne eingeloggten User wird der Login-Screen gezeigt, App-UI bleibt verborgen.
   if(!currentUser){
@@ -4483,13 +4755,15 @@ function App(){
   const splitPdfUrl=freigabe.kandidat_pdf_url||freigabe.pdf_url||'';
   // v0.22.0 (P5): bei live kein festes Panel — es gäbe kein PDF darin (403 designgemäß); der Freigabe-Block
   // erscheint dann inline mit Live-Kaufhinweis, das Formular hat wieder volle Breite.
-  const splitActive=isWideForSplit&&!!splitPdfUrl&&!!freigabe.status&&freigabe.status!=='live'&&!showJson&&(tab==='trip'||tab==='tage'||tab==='bilder');
+  const splitActive=isWideForSplit&&!!splitPdfUrl&&!!freigabe.status&&freigabe.status!=='live'&&!showJson&&(tab==='trip'||tab==='tage'||tab==='bilder'||tab==='korrektur');
   // v0.23.0: Initiales Reise-Laden (URL-Param) läuft noch? Solange zeigt das rechte Panel bei gesetztem
   // panel=1-Hint (aus der Listenauswahl) ein Lade-Skeleton statt später „aufzupoppen".
   const urlBoot=(()=>{const p=new URLSearchParams(window.location.search);return{draft:!!p.get('entwurf_id'),panel:p.get('panel')==='1'};})();
   const initialDraftLoading=urlBoot.draft&&!draftLoadTried&&!!authHeaderValue&&!!currentUserId;
   const panelSkeleton=initialDraftLoading&&urlBoot.panel&&isWideForSplit&&!showJson&&(tab==='trip'||tab==='tage')&&!splitActive;
-  const SPLIT_PANEL_W='min(44vw, 620px)';
+  // v0.30.0: Panelbreite per Trennlinie ziehbar (Steffen 2026-12-10). splitW=null → Standard wie bisher.
+  // Gezogene Breite wird gegen die Fensterbreite gedeckelt (Formular links behält mind. SPLIT_LEFT_MIN px).
+  const SPLIT_PANEL_W=splitW?('min('+splitW+'px, calc(100vw - '+SPLIT_LEFT_MIN+'px))'):'min(44vw, 620px)';
   const SPLIT_PAD_RIGHT='calc('+SPLIT_PANEL_W+' + 40px)';
 
   return <WhispererIContext.Provider value={whispererI}><div style={{minHeight:'100vh'}}>
@@ -4497,7 +4771,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.29.5 (L-WW-134 · PDF-Vorschau mit Versionskennung)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.30.0 (Aufgabe 81 · Reiter Endredaktion · Vorschau-Breite ziehbar)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -4704,6 +4978,16 @@ function App(){
       {/* v0.23.0: Panel-Skeleton — rechtes Panel öffnet sofort beim Laden einer Reise mit erwartetem
           Kandidaten-Panel (panel=1-Hint) und zeigt Lade-Feedback, bis der echte Freigabe-Block übernimmt.
           Verschwindet auch, wenn die geladene Reise wider Erwarten kein Panel hat (Hint war nur Vorschau). */}
+      {/* v0.30.0: Ziehbare Trennlinie am linken Rand des PDF-Panels. Doppelklick = Standardbreite.
+          Während des Ziehens fängt ein transparentes Overlay die Maus ab (sonst schluckt das PDF-iframe die Events). */}
+      {splitActive&&<div title="Ziehen: Breite der Vorschau ändern · Doppelklick: Standardbreite"
+        onPointerDown={e=>{e.preventDefault();setSplitDrag(true);}}
+        onDoubleClick={()=>setSplitW(null)}
+        className="ww-split-handle"
+        style={{position:'fixed',top:0,bottom:0,right:'calc('+SPLIT_PANEL_W+' - 5px)',width:10,cursor:'col-resize',zIndex:60,display:'flex',alignItems:'center',justifyContent:'center',touchAction:'none'}}>
+        <div style={{width:4,height:48,borderRadius:2,background:splitDrag?'var(--sage)':'rgba(122,139,111,0.45)'}}></div>
+      </div>}
+      {splitDrag&&<div style={{position:'fixed',inset:0,zIndex:59,cursor:'col-resize',userSelect:'none'}}></div>}
       {panelSkeleton&&<div style={{position:'fixed',top:0,right:0,bottom:0,width:SPLIT_PANEL_W,background:'var(--white)',borderLeft:'2px solid #CCC',boxShadow:'-2px 0 14px rgba(0,0,0,0.10)',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:12,zIndex:50}}>
         <span style={{width:26,height:26,border:'3px solid rgba(122,139,111,0.3)',borderTopColor:'var(--sage)',borderRadius:'50%',animation:'ww-spin 0.8s linear infinite'}}></span>
         <span style={{fontSize:13,color:'#888'}}>Reise wird geladen<span className="ww-dots"></span></span>
@@ -4713,7 +4997,7 @@ function App(){
       {/* v0.20.0 (Aufgabe 49): FREIGABE-BLOCK — einmal über Trip/Tage, sichtbar sobald freigabe_status gesetzt.
           Read-only-Kandidaten-Ansicht (F1: Öffnen-Link + iframe), Aktionen (F2), Freigabe-Badge (F3),
           Status-aktualisieren (F5). Kein Editier-Element hier (Brief §b1). */}
-      {!showJson&&((tab==='trip'||tab==='tage')||(tab==='bilder'&&splitActive))&&freigabe.status&&(()=>{
+      {!showJson&&((tab==='trip'||tab==='tage')||((tab==='bilder'||tab==='korrektur')&&splitActive))&&freigabe.status&&(()=>{
         const st=freigabe.status;
         // v0.29.5 (L-WW-134): Vorschau und Öffnen-Knopf laden die versionierte URL (A=b, Steffen 2026-12-09).
         const pdfShown=freigabe.kandidat_pdf_url?pdfVersionUrl(freigabe.kandidat_pdf_url,freigabe.kandidat_generated_at):(freigabe.pdf_url||'');
@@ -5358,6 +5642,20 @@ function App(){
         headerValue={authHeaderValue}
         onReRendered={(pdfUrl)=>setFreigabe(p=>({...p,kandidat_pdf_url:pdfUrl||p.kandidat_pdf_url,kandidat_generated_at:new Date().toISOString()}))}
       />}
+
+      {/* v0.30.0 (Aufgabe 81): TAB ENDREDAKTION — Korrekturpaare über WF3KORR; PDF bleibt rechts im Split (E1=a). */}
+      {!showJson&&tab==='korrektur'&&(korrekturErlaubt
+        ?<EndredaktionTab
+          key={freigabe.reise_id}
+          reiseId={freigabe.reise_id}
+          role={role}
+          userId={currentUserId}
+          apiBase={apiBase}
+          headerName={authHeaderName}
+          headerValue={authHeaderValue}
+          onApplied={(pdfUrl)=>setFreigabe(p=>({...p,kandidat_pdf_url:pdfUrl||p.kandidat_pdf_url,kandidat_generated_at:new Date().toISOString()}))}
+        />
+        :<div style={{padding:'30px 4px',color:'#888',fontSize:14}}>Endredaktion ist nur verfügbar, wenn für die geladene Reise ein Kandidat vorliegt (Status „Kandidat liegt vor“ oder „Kurator-freigegeben“).</div>)}
 
       {/* v0.26.1 (Brief e→b 2026-10-09 B1/B2/B3): Tab „Interview“ — nur admin/curator_master. */}
       {!showJson&&tab==='interview'&&canManage&&(()=>{
