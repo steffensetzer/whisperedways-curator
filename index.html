@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.30.2 (Zugriff WF1 v2.18.0 · Login-Ablehnungen)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.30.3 (Endredaktion: Status überholt)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1586,6 +1586,8 @@ const korrekturBaseFrom=(apiBase)=>apiBase.replace(/\/reise-api-ww-v2\/?$/,'')+'
 
 const KORR_STATUS_META={
   angewendet:     {label:'angewendet',     bg:'#E8F5E9', border:'var(--green)', fg:'#2E7D32'},
+  // v0.30.3 (L-WW-169, WF3KORR v1.1): war angewendet; Text durch spätere Nachkorrektur Nr. ueberholt_durch weiter verändert. Text richtig.
+  ueberholt:      {label:'überholt',       bg:'#EEF2EA', border:'var(--sage)',  fg:'var(--sage-dark)', title:'War angewendet; der Text wurde durch eine spätere Nachkorrektur weiter verändert. Der Text ist richtig.'},
   nicht_gefunden: {label:'nicht gefunden', bg:'#FFEBEE', border:'var(--red)',   fg:'var(--red)'},
   mehrdeutig:     {label:'mehrdeutig',     bg:'#FFEBEE', border:'var(--red)',   fg:'var(--red)'},
   freigegeben:    {label:'freigegeben',    bg:'#F5F5F5', border:'#BDBDBD',      fg:'#555'},
@@ -1598,12 +1600,33 @@ const KORR_FEHLER={
   paar_unbekannt:'Paar nicht gefunden — Liste neu laden.',
   text_leer:'Kein Text vorhanden, auf den Korrekturen angewendet werden können.',
   ziel_unzulaessig:'Zielfeld nicht zulässig (v1 nur content_html).',
-  paar_angewendet:'Paar ist angewendet — alt, neu und tag sind gesperrt. Bitte „Nachkorrektur als neues Paar“ nutzen.'
+  paar_angewendet:'Paar ist angewendet oder überholt — alt, neu und tag sind gesperrt; Freigeben ist nicht möglich.',
+  // v0.30.3 (Kontrakt-DELTA §5a): status verworfen für ueberholt, solange das Paar ueberholt_durch nicht verworfen ist.
+  paar_hat_nachkorrektur:'Paar ist durch eine spätere Nachkorrektur überholt — Verwerfen erst, wenn diese Nachkorrektur verworfen ist.'
 };
 const KORR_HILFE_ALT='Text genau so, wie er im PDF steht; nicht über Fettdruck oder Links hinweg. Bei „mehrdeutig“ längeren Ausschnitt oder Tag angeben.';
 const KORR_HILFE_KURZ='Kurze Ausschnitte (z. B. „30 Min.“) nur mit Angabe des Tages; nach einem neuen Textlauf können sie mehrdeutig werden.';
 const KORR_HILFE_NEU='Zum Streichen angrenzenden Text mit in alt und neu aufnehmen (z. B. alt „erlebt – in der Bar …“, neu „erlebt.“).';
-const KORR_LEER={nr:null,tag:'',alt:'',neu:'',art:'',notiz:''};
+// v0.30.3: basisNr/basisNeu = Ursprungspaar einer Nachkorrektur (nur im Formular, wird nicht gesendet).
+const KORR_LEER={nr:null,tag:'',alt:'',neu:'',art:'',notiz:'',basisNr:null,basisNeu:''};
+const KORR_HILFE_NACHKORR='Nachkorrektur: „alt“ innerhalb des bisherigen „neu“ wählen oder am Anfang bzw. Ende mindestens 12 Zeichen davon mitnehmen. Sonst gilt das Ursprungspaar nach dem nächsten Anwenden als „nicht gefunden“ statt „überholt“.';
+// Normalisierung wie korrPaar in WF3KORR: Entities decodiert, Leerraum zusammengefasst.
+const korrNorm=(t)=>String(t==null?'':t)
+  .replace(/&#(\d+);/g,(m,d)=>String.fromCharCode(parseInt(d,10)))
+  .replace(/&#x([0-9a-f]+);/gi,(m,h)=>String.fromCharCode(parseInt(h,16)))
+  .replace(/&nbsp;/g,' ').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')
+  .replace(/\s+/g,' ').trim();
+// Hängt die Nachkorrektur (alt von Q) mit dem Ursprungs-neu (P) so zusammen, dass WF3KORR v1.1 P als „ueberholt“ werten kann?
+// a) alt in neu enthalten · b) neu (≥ 8 Zeichen) in alt enthalten · c) Randüberschneidung ≥ 12 Zeichen.
+function korrBezug(alt,neuP){
+  const a=korrNorm(alt), n=korrNorm(neuP);
+  if(!a||!n) return false;
+  if(n.includes(a)) return true;
+  if(n.length>=8&&a.includes(n)) return true;
+  const max=Math.min(a.length,n.length);
+  for(let k=max;k>=12;k--){ if(n.slice(-k)===a.slice(0,k)||a.slice(-k)===n.slice(0,k)) return true; }
+  return false;
+}
 // v0.30.1: Bedeutung der Art (Konzept Prüf- und Korrekturablauf §3, Korrekturliste Andalusien). Nur Einordnung,
 // ohne Einfluss auf das Anwenden.
 const KORR_ART={
@@ -1634,7 +1657,7 @@ function useKorrekturEndpoint({apiBase,headerName,headerValue,userId,role}){
 
 function KorrStatusBadge({status}){
   const m=KORR_STATUS_META[status]||{label:status||'—',bg:'#F5F5F5',border:'#CCC',fg:'#555'};
-  return <span style={{display:'inline-block',padding:'2px 8px',borderRadius:10,fontSize:11,fontWeight:700,background:m.bg,border:'1px solid '+m.border,color:m.fg,whiteSpace:'nowrap'}}>{m.label}</span>;
+  return <span title={m.title||''} style={{display:'inline-block',padding:'2px 8px',borderRadius:10,fontSize:11,fontWeight:700,background:m.bg,border:'1px solid '+m.border,color:m.fg,whiteSpace:'nowrap',cursor:m.title?'help':'default'}}>{m.label}</span>;
 }
 
 function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onApplied}){
@@ -1662,11 +1685,15 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
   const aktiv=paare.filter(p=>p.status!=='verworfen');
   const verworfen=paare.filter(p=>p.status==='verworfen');
   const editPaar=form.nr!=null?paare.find(p=>String(p.nr)===String(form.nr)):null;
-  const gesperrt=!!(editPaar&&editPaar.status==='angewendet');
+  const gesperrt=!!(editPaar&&(editPaar.status==='angewendet'||editPaar.status==='ueberholt'));
+  const ueberholtDurch=(p)=>(p&&p.status==='ueberholt'&&p.ueberholt_durch!==''&&p.ueberholt_durch!=null)?p.ueberholt_durch:null;
+  const nachfolger=editPaar&&ueberholtDurch(editPaar)!=null?paare.find(q=>String(q.nr)===String(editPaar.ueberholt_durch)):null;
+  // v0.30.3 (Entscheid Steffen 2026-12-11): weiche Warnung, wenn die Nachkorrektur keinen Bezug zum Ursprungs-neu hat.
+  const nkWarn=form.nr==null&&form.basisNr!=null&&!!form.alt.trim()&&!korrBezug(form.alt,form.basisNeu);
 
-  const bearbeiten=(p)=>{setForm({nr:p.nr,tag:(p.tag===null||p.tag===undefined)?'':String(p.tag),alt:p.alt||'',neu:p.neu||'',art:p.art||'',notiz:p.notiz||''});setFormErr('');};
+  const bearbeiten=(p)=>{setForm({...KORR_LEER,nr:p.nr,tag:(p.tag===null||p.tag===undefined)?'':String(p.tag),alt:p.alt||'',neu:p.neu||'',art:p.art||'',notiz:p.notiz||''});setFormErr('');};
   // E4=a: alt = bisheriges neu, tag übernommen; neu, art, notiz leer.
-  const nachkorrektur=(p)=>{setForm({...KORR_LEER,tag:(p.tag===null||p.tag===undefined)?'':String(p.tag),alt:p.neu||''});setFormErr('');};
+  const nachkorrektur=(p)=>{setForm({...KORR_LEER,tag:(p.tag===null||p.tag===undefined)?'':String(p.tag),alt:p.neu||'',basisNr:p.nr,basisNeu:p.neu||''});setFormErr('');};
   const neuesPaar=()=>{setForm(KORR_LEER);setFormErr('');};
 
   const speichern=async()=>{
@@ -1676,6 +1703,7 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
     const tagStr=String(form.tag).trim();
     if(tagStr!==''&&!/^[1-9]\d*$/.test(tagStr)){setFormErr('„tag“ leer lassen (ganzer Text) oder eine Tagesnummer ab 1 angeben.');return;}
     setFormErr('');
+    if(nkWarn&&!confirm('„alt“ liegt weder im bisherigen „neu“ von Nr. '+form.basisNr+' noch überschneidet es sich am Rand um mindestens 12 Zeichen damit.\n\nNr. '+form.basisNr+' wird nach dem nächsten Anwenden dann „nicht gefunden“ statt „überholt“.\n\nTrotzdem speichern?')) return;
     const paar={alt:form.alt,neu:form.neu};
     if(form.nr!=null) paar.nr=form.nr;
     if(tagStr!=='') paar.tag=parseInt(tagStr,10);
@@ -1687,14 +1715,24 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
       showToast('ok',form.nr!=null?'Paar Nr. '+form.nr+' gespeichert.':'Paar angelegt'+(res.paar&&res.paar.nr?' (Nr. '+res.paar.nr+')':'')+'.');
       setForm(KORR_LEER);
       await reload(); // Nachtrag §2 Nr. 3: Status kann serverseitig auf freigegeben zurückfallen.
-    }catch(e){showToast('err','Speichern fehlgeschlagen: '+e.message);}
+    }catch(e){
+      const nf=editPaar&&ueberholtDurch(editPaar);
+      if(e.fehler==='paar_angewendet'&&nf!=null) showToast('err','Speichern fehlgeschlagen: Nr. '+editPaar.nr+' ist überholt durch Nr. '+nf+' — alt, neu und tag sind gesperrt. Weitere Korrektur an Nr. '+nf+' ansetzen. (HTTP '+e.http+', paar_angewendet)');
+      else if(e.fehler==='paar_angewendet') showToast('err','Speichern fehlgeschlagen: Paar ist angewendet — alt, neu und tag sind gesperrt. Bitte „Nachkorrektur als neues Paar“ nutzen. (HTTP '+e.http+', paar_angewendet)');
+      else showToast('err','Speichern fehlgeschlagen: '+e.message);
+    }
     finally{setBusy('');}
   };
 
   const setStatus=async(p,status)=>{
     setBusy('status:'+p.nr);
     try{await korr('status',{reise_id:reiseId,nr:p.nr,status}); showToast('ok','Paar Nr. '+p.nr+': '+status+'.'); await reload();}
-    catch(e){showToast('err','Statusänderung fehlgeschlagen: '+e.message);}
+    catch(e){
+      const nf=ueberholtDurch(p);
+      if(e.fehler==='paar_hat_nachkorrektur') showToast('err','Nr. '+p.nr+' kann nicht verworfen werden: überholt durch Nr. '+(nf!=null?nf:'?')+'. Erst Nr. '+(nf!=null?nf:'?')+' verwerfen. (HTTP '+e.http+', paar_hat_nachkorrektur)');
+      else if(e.fehler==='paar_angewendet') showToast('err','Nr. '+p.nr+' ist bereits '+(p.status==='ueberholt'?'überholt':'angewendet')+'; „'+status+'“ ist nicht möglich, der Text ist schon korrigiert. (HTTP '+e.http+', paar_angewendet)');
+      else showToast('err','Statusänderung fehlgeschlagen: '+e.message);
+    }
     finally{setBusy('');}
   };
 
@@ -1703,8 +1741,9 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
     try{
       const res=await korr('anwenden',{reise_id:reiseId});
       setErgebnis(res);
-      const n=(res.ergebnis||[]).length, ok=(res.ergebnis||[]).filter(r=>r.status==='angewendet').length;
-      showToast(ok===n?'ok':'err','Angewendet: '+ok+' von '+n+'. Landingpage: '+(res.landingpage||'—')+'.');
+      const n=(res.ergebnis||[]).length, ok=(res.ergebnis||[]).filter(r=>r.status==='angewendet'||r.status==='ueberholt').length;
+      const ue=(res.ergebnis||[]).filter(r=>r.status==='ueberholt').length;
+      showToast(ok===n?'ok':'err','Angewendet: '+ok+' von '+n+(ue?' (davon '+ue+' überholt)':'')+'. Landingpage: '+(res.landingpage||'—')+'.');
       if(onApplied) onApplied(res.kandidat_pdf_url||'');
       await reload();
     }catch(e){showToast('err','Anwenden fehlgeschlagen: '+e.message);}
@@ -1735,14 +1774,16 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.neu}</td>
         <td style={td} title={p.art&&KORR_ART[p.art]?p.art+' – '+KORR_ART[p.art].label:''}>{p.art?<span style={{borderBottom:KORR_ART[p.art]?'1px dotted #999':'none',cursor:KORR_ART[p.art]?'help':'default'}}>{p.art}</span>:''}</td>
         <td style={td}>{p.quelle||''}</td>
-        <td style={td}><KorrStatusBadge status={p.status}/>{p.angewendet_am&&<div style={{fontSize:10,color:'#999',marginTop:3}}>{ts(p.angewendet_am)}</div>}</td>
+        <td style={td}><KorrStatusBadge status={p.status}/>{ueberholtDurch(p)!=null&&<div style={{fontSize:11,color:'var(--sage-dark)',marginTop:3,whiteSpace:'nowrap'}}>überholt durch Nr. {ueberholtDurch(p)}</div>}{p.angewendet_am&&<div style={{fontSize:10,color:'#999',marginTop:3}}>{ts(p.angewendet_am)}</div>}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:180,color:'#666'}}>{p.notiz||''}</td>
         <td style={{...td,whiteSpace:'nowrap'}}>
           <div style={{display:'flex',flexDirection:'column',gap:4,alignItems:'flex-start'}}>
             <button style={smallBtn('#fff','var(--sage-dark)','var(--sage-light)')} onClick={()=>bearbeiten(p)}>Bearbeiten</button>
             {p.status==='angewendet'&&<button style={smallBtn('#fff','var(--coral)','var(--coral-light)')} onClick={()=>nachkorrektur(p)}>Nachkorrektur</button>}
-            {/* E5=b: Verwerfen nicht bei angewendet (Steffen 2026-12-10, bis Klärung c). */}
-            {p.status!=='angewendet'&&p.status!=='verworfen'&&<button disabled={!!busy} style={smallBtn('#fff','#888','#CCC')} onClick={()=>setStatus(p,'verworfen')}>{busy==='status:'+p.nr?'…':'Verwerfen'}</button>}
+            {ueberholtDurch(p)!=null&&<button style={smallBtn('#fff','var(--sage-dark)','var(--sage-light)')} onClick={()=>{const q=paare.find(x=>String(x.nr)===String(p.ueberholt_durch));if(q)bearbeiten(q);}}>Zu Nr. {ueberholtDurch(p)}</button>}
+            {/* E5=b: Verwerfen nicht bei angewendet (Steffen 2026-12-10). v0.30.3: auch nicht bei ueberholt (Kontrakt-DELTA §5a). */}
+            {/* Freigeben nur bei verworfen/vorgeschlagen, also nie bei angewendet/ueberholt (E4 c: 409 paar_angewendet). */}
+            {p.status!=='angewendet'&&p.status!=='ueberholt'&&p.status!=='verworfen'&&<button disabled={!!busy} style={smallBtn('#fff','#888','#CCC')} onClick={()=>setStatus(p,'verworfen')}>{busy==='status:'+p.nr?'…':'Verwerfen'}</button>}
             {(p.status==='verworfen'||p.status==='vorgeschlagen')&&<button disabled={!!busy} style={smallBtn('#fff','var(--sage-dark)','var(--sage-light)')} onClick={()=>setStatus(p,'freigegeben')}>{busy==='status:'+p.nr?'…':'Freigeben'}</button>}
           </div>
         </td>
@@ -1768,7 +1809,7 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
     {ergebnis&&<div style={card}>
       <div style={head}>Ergebnis des letzten Anwendens</div>
       <div style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:8}}>
-        {(ergebnis.ergebnis||[]).map(r=><span key={r.nr} style={{fontSize:12}}>Nr. {r.nr} <KorrStatusBadge status={r.status}/></span>)}
+        {(ergebnis.ergebnis||[]).map(r=><span key={r.nr} style={{fontSize:12}}>Nr. {r.nr} <KorrStatusBadge status={r.status}/>{r.status==='ueberholt'&&r.ueberholt_durch!=null&&r.ueberholt_durch!==''&&<span style={{color:'var(--sage-dark)'}}> → Nr. {r.ueberholt_durch}</span>}</span>)}
         {!(ergebnis.ergebnis||[]).length&&<span style={{fontSize:12,color:'#888'}}>Keine anwendbaren Paare.</span>}
       </div>
       <div style={{fontSize:12,color:'#666'}}>Landingpage: <b>{ergebnis.landingpage||'—'}</b></div>
@@ -1798,9 +1839,16 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
         <span>{form.nr!=null?'Paar Nr. '+form.nr+' bearbeiten':'Neues Paar anlegen'}</span>
         {form.nr!=null&&<button onClick={neuesPaar} style={smallBtn('#fff','#666','#CCC')}>Abbrechen / neues Paar</button>}
       </div>
-      {gesperrt&&<div style={{marginBottom:10,padding:'8px 12px',background:'#E8F5E9',border:'1px solid var(--green)',borderRadius:6,fontSize:12,color:'#2E7D32',display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+      {gesperrt&&editPaar.status==='angewendet'&&<div style={{marginBottom:10,padding:'8px 12px',background:'#E8F5E9',border:'1px solid var(--green)',borderRadius:6,fontSize:12,color:'#2E7D32',display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
         <span>Paar ist angewendet: <b>alt</b>, <b>neu</b> und <b>tag</b> sind gesperrt. Änderbar sind nur Art und Notiz.</span>
         <button onClick={()=>nachkorrektur(editPaar)} style={smallBtn('#fff','var(--coral)','var(--coral-light)')}>Nachkorrektur als neues Paar</button>
+      </div>}
+      {gesperrt&&editPaar.status==='ueberholt'&&<div style={{marginBottom:10,padding:'8px 12px',background:'#EEF2EA',border:'1px solid var(--sage)',borderRadius:6,fontSize:12,color:'var(--sage-dark)',display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+        <span>Paar ist überholt{ueberholtDurch(editPaar)!=null?<> durch Nr. {ueberholtDurch(editPaar)}</>:''}: Der Text ist richtig, <b>alt</b>, <b>neu</b> und <b>tag</b> sind gesperrt. Änderbar sind nur Art und Notiz. Weitere Korrektur am Nachfolger ansetzen.</span>
+        {nachfolger&&<button onClick={()=>bearbeiten(nachfolger)} style={smallBtn('#fff','var(--sage-dark)','var(--sage-light)')}>Nr. {nachfolger.nr} bearbeiten</button>}
+      </div>}
+      {form.nr==null&&form.basisNr!=null&&<div style={{marginBottom:10,padding:'8px 12px',background:'#FFF8E6',border:'1px solid #E6D9A8',borderRadius:6,fontSize:12,color:'#8B7000'}}>
+        Nachkorrektur zu Nr. {form.basisNr}. {KORR_HILFE_NACHKORR}
       </div>}
       <div style={{display:'grid',gridTemplateColumns:'110px 1fr',gap:12,marginBottom:10,alignItems:'start'}}>
         <div>
@@ -1819,6 +1867,7 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
       <div style={{marginBottom:10}}>
         <label style={lbl}>alt <span style={{color:'var(--red)'}}>*</span></label>
         <textarea value={form.alt} readOnly={gesperrt} onChange={e=>setForm(f=>({...f,alt:e.target.value}))} rows={3} style={{...inp,resize:'vertical',...(gesperrt?ro:{})}}/>
+        {nkWarn&&<div style={{marginTop:6,padding:'6px 10px',background:'var(--yellow)',border:'1px solid #E6D9A8',borderRadius:6,fontSize:12,color:'#8B7000'}}>⚠ „alt“ liegt weder im bisherigen „neu“ von Nr. {form.basisNr} noch überschneidet es sich am Rand um mindestens 12 Zeichen. Nr. {form.basisNr} wird dann „nicht gefunden“ statt „überholt“.</div>}
         <div style={hint}>{KORR_HILFE_ALT}<br/>{KORR_HILFE_KURZ}</div>
       </div>
       <div style={{marginBottom:10}}>
@@ -4847,7 +4896,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.30.2 (Zugriff WF1 v2.18.0 · Login-Ablehnungen)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.30.3 (Endredaktion: Status überholt)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
