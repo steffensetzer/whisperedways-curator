@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.30.3 (Endredaktion: Status überholt)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.31.0 (Admin-Knopf Reisetext erzeugen)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -961,6 +961,18 @@ const STATUS_COLORS={entwurf:'#888',draft:'#888',uebergeben:'#E07A5F','übergebe
 const isEditableStatus=(s)=>!s||s==='entwurf'||s==='draft'||s==='zurueckgespielt';
 // v0.20.0 (Aufgabe 49): Freigabe-Achse (freigabe_status) — GETRENNT von der Entwurfs-Achse (status).
 // Werte laut KONTRAKT_c-b_B-3 v1.1 §2/§6: (leer) → kandidat → kurator_freigegeben → live (+ gesperrt).
+// v0.31.0 (Brief e→b 2026-12-16, e-D275/e-D276): Admin-Knopf „Reisetext erzeugen (WF3PDF)“.
+// Endpunkt WF1 /regenerate nach Patch c 5a (WF-AUTH nur admin, Zeilensuche reise_id, executeWorkflow WF3PDF
+// „On WF1 Generieren“, ohne Warten). Keine Lauf-Sperre (e-D276): doppelte Sicherheitsabfrage.
+// Erfolg nur bei ok:true (n8n liefert bei Fehlern teils HTTP 200 mit leerem Body).
+const REGENERATE_PATH='/regenerate';
+const REGENERATE_GESPERRT=['kurator_freigegeben','live','gesperrt'];
+const REGENERATE_FEHLER_TEXTE={
+  keine_berechtigung:'Keine Berechtigung — der Start ist dem Admin vorbehalten.',
+  reise_id_fehlt:'Keine reise_id übermittelt.',
+  reise_nicht_gefunden:'Reise in Reisen_Roh nicht gefunden.',
+  regenerate_gesperrt:'Die Reise ist freigegeben, live oder gesperrt — Texterzeugung nicht möglich. Erst entsperren.'
+};
 const FREIGABE_LABELS={kandidat:'Kandidat liegt vor',kurator_freigegeben:'Kurator-freigegeben',live:'Live',gesperrt:'Gesperrt'};
 const FREIGABE_COLORS={kandidat:'#3498DB',kurator_freigegeben:'#7A8B6F',live:'#4CAF50',gesperrt:'#D32F2F'};
 // App-Rolle → Kontrakt-Rolle (Body-Feld `role` bei ww-promote). Wahrheitsgemäß aus der Session, nie wählbar.
@@ -4634,12 +4646,40 @@ function App(){
       if(res.success===false){
         showToast('err','Generieren fehlgeschlagen: '+(res.error||'unbekannt'),8000);
       }else{
-        if(id===entwurfId){setTripStatus('in_generierung');}
+        if(id===entwurfId){setTripStatus('in_generierung');if(res.reise_id) setFreigabe(p=>({...p,reise_id:p.reise_id||res.reise_id}));}
         setLoadList(prev=>prev.map(d=>d.entwurf_id===id?{...d,status:'in_generierung'}:d));
         showToast('ok','In Generierung'+(res.reise_id?(' — '+res.reise_id):'')+'.');
       }
     }catch(err){if(pruefeLoginAblehnung(null,err.message)) return;showToast('err','Fehler: '+err.message,8000);}
     setActionBusy('');
+  };
+
+  // v0.31.0: Reisetext erzeugen (WF3PDF) über WF1 /regenerate — nur admin, doppelte Abfrage, kein Lauf-Sperre.
+  const regenerateText=async()=>{
+    if(role!=='admin'){setPromoteMsg({kind:'err',text:'Der Start ist dem Admin vorbehalten.'});return;}
+    const rid=freigabe.reise_id;
+    if(!rid){setPromoteMsg({kind:'err',text:'Keine reise_id vorhanden — erst „Generieren“.'});return;}
+    if(REGENERATE_GESPERRT.includes(freigabe.status)){setPromoteMsg({kind:'err',text:REGENERATE_FEHLER_TEXTE.regenerate_gesperrt});return;}
+    const name=(trip&&trip.reise_ort)||rid;
+    if(!confirm('Startet die Texterzeugung für '+name+'. Laufzeit ca. 15–40 min, verursacht Kosten. Objekte werden nicht neu analysiert (dafür ‚Generieren‘).')) return;
+    const laeuft=tripStatus==='in_generierung'?'\n\nStatus: In Generierung.':'';
+    if(!confirm('Wirklich starten? Ein bereits laufender Lauf derselben Reise würde doppelt laufen.'+laeuft)) return;
+    setPromoteBusy('regenerate');setPromoteMsg(null);
+    try{
+      const headers={'Content-Type':'application/json'};
+      if(authHeaderName&&authHeaderValue) headers[authHeaderName]=authHeaderValue;
+      const res=await fetch(apiBase+REGENERATE_PATH,{method:'POST',headers,body:JSON.stringify({reise_id:rid,user_id:currentUserId})});
+      const txt=await res.text();let data;try{data=JSON.parse(txt);}catch{data=null;}
+      if(data&&data.ok===true){
+        setPromoteMsg({kind:'ok',text:'Texterzeugung gestartet ('+rid+'). Laufzeit ca. 15–40 min — danach „↻ Status aktualisieren“.'});
+      }else{
+        if(pruefeLoginAblehnung(data)){setPromoteBusy('');return;}
+        const code=data&&data.fehler;
+        const t=(code&&REGENERATE_FEHLER_TEXTE[code])||(data&&(data.message||data.error))||('HTTP '+res.status+': '+(txt.substring(0,150)||'(leere Antwort)'));
+        setPromoteMsg({kind:'err',text:'Start fehlgeschlagen: '+t+(code&&!REGENERATE_FEHLER_TEXTE[code]?' ['+code+']':'')});
+      }
+    }catch(err){setPromoteMsg({kind:'err',text:'Fehler: '+err.message});}
+    setPromoteBusy('');
   };
 
   // ============== v0.20.0 (Aufgabe 49): FREIGABE-STRECKE (ww-promote) ==============
@@ -4896,7 +4936,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.30.3 (Endredaktion: Status überholt)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.31.0 (Admin-Knopf Reisetext erzeugen)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -5122,7 +5162,7 @@ function App(){
       {/* v0.20.0 (Aufgabe 49): FREIGABE-BLOCK — einmal über Trip/Tage, sichtbar sobald freigabe_status gesetzt.
           Read-only-Kandidaten-Ansicht (F1: Öffnen-Link + iframe), Aktionen (F2), Freigabe-Badge (F3),
           Status-aktualisieren (F5). Kein Editier-Element hier (Brief §b1). */}
-      {!showJson&&((tab==='trip'||tab==='tage')||((tab==='bilder'||tab==='korrektur')&&splitActive))&&freigabe.status&&(()=>{
+      {!showJson&&((tab==='trip'||tab==='tage')||((tab==='bilder'||tab==='korrektur')&&splitActive))&&(freigabe.status||(role==='admin'&&freigabe.reise_id))&&(()=>{
         const st=freigabe.status;
         // v0.29.5 (L-WW-134): Vorschau und Öffnen-Knopf laden die versionierte URL (A=b, Steffen 2026-12-09).
         const pdfShown=freigabe.kandidat_pdf_url?pdfVersionUrl(freigabe.kandidat_pdf_url,freigabe.kandidat_generated_at):(freigabe.pdf_url||'');
@@ -5146,7 +5186,7 @@ function App(){
           <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:10}}>
             <span style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:18,color:'var(--sage-dark)',fontWeight:700}}>Freigabe</span>
             <span style={{display:'inline-flex',alignItems:'center',gap:6,padding:'4px 12px',background:(FREIGABE_COLORS[st]||'#888'),color:'var(--white)',borderRadius:20,fontSize:12,fontWeight:700,letterSpacing:0.3}}>
-              {FREIGABE_LABELS[st]||st}
+              {FREIGABE_LABELS[st]||st||'Noch kein Kandidat'}
             </span>
             {nichtVeroeffentlicht&&<span style={{fontSize:12,color:'var(--coral)',fontWeight:600}}>Kandidat — nicht veröffentlicht</span>}
           </div>
@@ -5191,6 +5231,8 @@ function App(){
             {/* entsperren: Admin/Master, aus kurator_freigegeben / live / gesperrt.
                 v0.22.0 (P4): aus live mit verschärftem Bestätigungsdialog (Reise ist kaufbar). */}
             {(st==='kurator_freigegeben'||st==='live'||st==='gesperrt')&&canManage&&btn('🔓 Entsperren',()=>{const q=st==='live'?'Diese Reise ist live und kaufbar — wirklich entsperren?\n\nDer Freigabe-Status wird auf „Kandidat" zurückgesetzt, damit die Quelle korrigiert und ein neuer Lauf gestartet werden kann. Live-/Kandidaten-Inhalte bleiben unberührt.':'Reise entsperren?\n\nDer Freigabe-Status wird auf „Kandidat" zurückgesetzt, damit die Quelle korrigiert und ein neuer Lauf gestartet werden kann. Live-/Kandidaten-Inhalte bleiben unberührt.';if(confirm(q)) promoteAction('entsperren');},'entsperren','var(--white)','2px solid var(--anthrazit)','var(--anthrazit)')}
+            {/* v0.31.0: Reisetext erzeugen (WF3PDF) — nur admin; deaktiviert bei kurator_freigegeben/live/gesperrt */}
+            {role==='admin'&&freigabe.reise_id&&<span title={REGENERATE_GESPERRT.includes(st)?REGENERATE_FEHLER_TEXTE.regenerate_gesperrt:'Startet WF3PDF für diese Reise. Objekte werden nicht neu analysiert.'}>{btn('✍ Reisetext erzeugen (WF3PDF)',regenerateText,'regenerate','var(--white)','2px solid var(--sage)','var(--sage-dark)',REGENERATE_GESPERRT.includes(st))}</span>}
             {/* Status aktualisieren (F5) — immer verfügbar */}
             {btn('↻ Status aktualisieren',refreshFreigabe,'refresh','var(--white)','1px solid #CCC','#666')}
           </div>
