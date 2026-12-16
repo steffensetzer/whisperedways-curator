@@ -961,7 +961,7 @@ const STATUS_COLORS={entwurf:'#888',draft:'#888',uebergeben:'#E07A5F','übergebe
 const isEditableStatus=(s)=>!s||s==='entwurf'||s==='draft'||s==='zurueckgespielt';
 // v0.20.0 (Aufgabe 49): Freigabe-Achse (freigabe_status) — GETRENNT von der Entwurfs-Achse (status).
 // Werte laut KONTRAKT_c-b_B-3 v1.1 §2/§6: (leer) → kandidat → kurator_freigegeben → live (+ gesperrt).
-// v0.31.0 (Brief e→b 2026-12-16, e-D275/e-D276): Admin-Knopf „Reisetext erzeugen (WF3PDF)“.
+// v0.31.0 (Brief e→b 2026-12-16, e-D275/e-D276; Schnittstelle WF1 v2.19.0 lt. Übergabe c 2026-12-16 §4): Admin-Knopf „Reisetext erzeugen (WF3PDF)“.
 // Endpunkt WF1 /regenerate nach Patch c 5a (WF-AUTH nur admin, Zeilensuche reise_id, executeWorkflow WF3PDF
 // „On WF1 Generieren“, ohne Warten). Keine Lauf-Sperre (e-D276): doppelte Sicherheitsabfrage.
 // Erfolg nur bei ok:true (n8n liefert bei Fehlern teils HTTP 200 mit leerem Body).
@@ -971,7 +971,9 @@ const REGENERATE_FEHLER_TEXTE={
   keine_berechtigung:'Keine Berechtigung — der Start ist dem Admin vorbehalten.',
   reise_id_fehlt:'Keine reise_id übermittelt.',
   reise_nicht_gefunden:'Reise in Reisen_Roh nicht gefunden.',
-  regenerate_gesperrt:'Die Reise ist freigegeben, live oder gesperrt — Texterzeugung nicht möglich. Erst entsperren.'
+  regenerate_gesperrt:'Die Reise ist freigegeben, live oder gesperrt — Texterzeugung nicht möglich. Erst entsperren.',
+  auth_fehlgeschlagen:'Anmeldung konnte nicht geprüft werden. Bitte neu anmelden oder später erneut versuchen.',
+  start_fehlgeschlagen:'WF3PDF konnte nicht gestartet werden (Details in n8n / System_Errors).'
 };
 const FREIGABE_LABELS={kandidat:'Kandidat liegt vor',kurator_freigegeben:'Kurator-freigegeben',live:'Live',gesperrt:'Gesperrt'};
 const FREIGABE_COLORS={kandidat:'#3498DB',kurator_freigegeben:'#7A8B6F',live:'#4CAF50',gesperrt:'#D32F2F'};
@@ -4675,6 +4677,8 @@ function App(){
       }else{
         if(pruefeLoginAblehnung(data)){setPromoteBusy('');return;}
         const code=data&&data.fehler;
+        // WF1 v2.19.0: 409 regenerate_gesperrt liefert freigabe_status mit → Badge/Knopf nachziehen.
+        if(code==='regenerate_gesperrt'&&data.freigabe_status) setFreigabe(p=>({...p,status:data.freigabe_status}));
         const t=(code&&REGENERATE_FEHLER_TEXTE[code])||(data&&(data.message||data.error))||('HTTP '+res.status+': '+(txt.substring(0,150)||'(leere Antwort)'));
         setPromoteMsg({kind:'err',text:'Start fehlgeschlagen: '+t+(code&&!REGENERATE_FEHLER_TEXTE[code]?' ['+code+']':'')});
       }
