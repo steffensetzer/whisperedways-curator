@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.31.0 (Admin-Knopf Reisetext erzeugen)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.31.1 (Ladeliste: Freitextsuche)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1990,6 +1990,9 @@ function App(){
   // bis dahin bleibt das Bedienelement ausgeblendet. Leeres Array = alle Whisperer.
   const[loadWhispFilter,setLoadWhispFilter]=useState([]);
   const[loadSort,setLoadSort]=useState('updated'); // 'updated' | 'whisperer'
+  // v0.31.1 (Brief e→b 2026-12-11 Teil 2 Nr. 2b, Auftrag b 1): Freitextsuche über Titel/Ort und Whisperer-Name
+  // (sobald WF1 ihn liefert). Nur canManage, clientseitig, nicht gespeichert; beim Schließen geleert.
+  const[loadSearch,setLoadSearch]=useState('');
   const[deletingId,setDeletingId]=useState('');
   const[loadAccessError,setLoadAccessError]=useState('');
   // === v0.16: Freigabe-Strecke (Freigeben/Zurückspielen/Generieren) ===
@@ -4501,7 +4504,7 @@ function App(){
     }catch(err){if(pruefeLoginAblehnung(null,err.message)) return;setLoadListError(err.message);}
     setLoadListLoading(false);
   };
-  const closeLoadModal=()=>{setShowLoadModal(false);setLoadList([]);setLoadListError('');};
+  const closeLoadModal=()=>{setShowLoadModal(false);setLoadList([]);setLoadListError('');setLoadSearch('');};
   // v0.30.2: Whisperer-Schlüssel/-Bezeichnung je Listenzeile. '' = ohne whisperer_id.
   const whispKey=d=>String((d&&d.whisperer_id)||'').trim();
   const whispLabel=d=>{const n=String((d&&d.whisperer_name)||'').trim();const k=whispKey(d);return n||k||'(ohne Whisperer)';};
@@ -4512,10 +4515,15 @@ function App(){
     loadList.forEach(d=>{const k=whispKey(d);const e=m.get(k)||{k,label:whispLabel(d),cnt:0};e.cnt++;m.set(k,e);});
     return [...m.values()].sort((a,b)=>(a.k===''?1:0)-(b.k===''?1:0)||a.label.localeCompare(b.label,'de'));
   })();
-  // Basisliste für Status-Tabs und Anzeige: Whisperer-Filter angewandt, Sortierung gewählt.
+  // v0.31.1: Suche — Groß-/Kleinschreibung und Akzente egal, alle Wörter müssen vorkommen (UND).
+  const suchNorm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const suchWoerter=canManage?suchNorm(loadSearch).split(/\s+/).filter(Boolean):[];
+  const suchText=d=>suchNorm([d.params&&d.params.reise_ort,d.params&&d.params.destination,d.whisperer_name].filter(Boolean).join(' '));
+  // Basisliste für Status-Tabs und Anzeige: Suche + Whisperer-Filter angewandt, Sortierung gewählt.
   const loadListBasis=(()=>{
-    if(!listHatWhisperer) return loadList;
-    let l=loadWhispFilter.length?loadList.filter(d=>loadWhispFilter.includes(whispKey(d))):loadList;
+    const gesucht=suchWoerter.length?loadList.filter(d=>{const t=suchText(d);return suchWoerter.every(w=>t.includes(w));}):loadList;
+    if(!listHatWhisperer) return gesucht;
+    let l=loadWhispFilter.length?gesucht.filter(d=>loadWhispFilter.includes(whispKey(d))):gesucht;
     if(loadSort==='whisperer') l=[...l].sort((a,b)=>{
       const ka=whispKey(a),kb=whispKey(b);
       if((ka==='')!==(kb==='')) return ka===''?1:-1;
@@ -4940,7 +4948,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.31.0 (Admin-Knopf Reisetext erzeugen)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.31.1 (Ladeliste: Freitextsuche)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -6277,6 +6285,12 @@ function App(){
               </button>;
             })}
           </div>}
+          {/* v0.31.1: Freitextsuche — nur canManage, nur bei geladener Liste. */}
+          {canManage&&loadList.length>0&&<div style={{padding:'8px 20px',borderBottom:'1px solid #E8E8E8',display:'flex',gap:8,alignItems:'center'}}>
+            <input type="search" name="ww-load-suche" autoComplete="off" value={loadSearch} onChange={e=>setLoadSearch(e.target.value)} placeholder={listHatWhisperer?'Suche: Titel/Ort oder Whisperer':'Suche: Titel/Ort'} style={{flex:1,border:'1px solid #D0D0D0',borderRadius:6,padding:'7px 10px',fontSize:13,fontFamily:'inherit'}}/>
+            {suchWoerter.length>0&&<span style={{fontSize:11,color:'#888',whiteSpace:'nowrap'}}>{loadListBasis.length} Treffer</span>}
+            {loadSearch&&<button type="button" onClick={()=>setLoadSearch('')} title="Suche leeren" style={{background:'transparent',border:'1px solid #D0D0D0',borderRadius:6,padding:'5px 9px',fontSize:12,cursor:'pointer',fontFamily:'inherit'}}>✕</button>}
+          </div>}
           {/* v0.30.2: Whisperer-Filter (Mehrfachauswahl) + Sortierung — nur canManage, nur wenn die Liste whisperer_id liefert. */}
           {listHatWhisperer&&<div style={{padding:'8px 20px',borderBottom:'1px solid #E8E8E8',display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',fontSize:12}}>
             <details style={{position:'relative'}}>
@@ -6319,7 +6333,7 @@ function App(){
                 if(loadFilter==='veroeffentlicht') return s==='veroeffentlicht'||s==='veröffentlicht';
                 return s===loadFilter;
               });
-              if(filtered.length===0) return <div style={{textAlign:'center',padding:40,color:'#888',fontSize:13}}>Keine Reisen im Filter „{loadFilter}".</div>;
+              if(filtered.length===0) return <div style={{textAlign:'center',padding:40,color:'#888',fontSize:13}}>Keine Reisen im Filter „{loadFilter}"{suchWoerter.length?' für die Suche „'+loadSearch.trim()+'“':''}.</div>;
               return <div style={{display:'flex',flexDirection:'column',gap:8}}>
                 {filtered.map(d=>{
                   const ort=(d.params&&(d.params.reise_ort||d.params.destination))||'(ohne Titel)';
