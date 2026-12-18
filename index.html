@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.32.0 (Alternativen parken)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.33.0 (Titel ändern)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1676,6 +1676,116 @@ function KorrStatusBadge({status}){
   return <span title={m.title||''} style={{display:'inline-block',padding:'2px 8px',borderRadius:10,fontSize:11,fontWeight:700,background:m.bg,border:'1px solid '+m.border,color:m.fg,whiteSpace:'nowrap',cursor:m.title?'help':'default'}}>{m.label}</span>;
 }
 
+// ===================== v0.33.0: AUFTRAG 5 — KNOPF „TITEL ÄNDERN“ (WF3TITEL, L-WW-197) =====================
+// Brief e→b 2026-12-18. Webhook POST `ww-titel`, Header-Auth wie übrige Curator-Aufrufe. Body {user_id, reise_id, seo_title};
+// Rolle prüft der Server über WF-AUTH (kein `role` im Body). Nur admin, im Reiter „Endredaktion“ (Entscheid Steffen 2026-12-18).
+// Vorbelegung aus /load-draft `seo_title`, sobald c das Feld liefert (b-NEU-1); bis dahin leer → manuelle Eingabe (Entscheid Steffen).
+// WP-Beitrag ist im Curator nicht bekannt → fehlender Beitrag erst über 409 kein_beitrag.
+const titelBaseFrom=(apiBase)=>apiBase.replace(/\/reise-api-ww-v2\/?$/,'')+'/ww-titel';
+const TITEL_MAX=120;
+const TITEL_ERLAUBT=['kandidat','kurator_freigegeben','live'];
+const TITEL_FEHLER={
+  reise_id_fehlt:'Keine reise_id übergeben — Reise erneut laden.',
+  titel_fehlt:'Der Titel ist leer.',
+  titel_zu_lang:'Der Titel ist länger als 120 Zeichen.',
+  keine_berechtigung:'Nur Admins dürfen den Titel ändern.',
+  reise_nicht_gefunden:'Reise im Sheet nicht gefunden.',
+  titel_gesperrt:'Titeländerung in diesem Status gesperrt.',
+  kein_beitrag:'Zu dieser Reise gibt es noch keinen WordPress-Beitrag (erst nach dem ersten Reisetext-Lauf).',
+  nachlauf_fehler:'Titel gesetzt, Nachlauf fehlgeschlagen – erneut ausführen.'
+};
+function TitelAendernBlock({reiseId,status,seoTitle,userId,apiBase,headerName,headerValue,onChanged}){
+  const[offen,setOffen]=useState(false);
+  const[wert,setWert]=useState('');
+  const[bestaetigen,setBestaetigen]=useState(false);
+  const[busy,setBusy]=useState(false);
+  const[msg,setMsg]=useState(null);          // {kind:'ok'|'err'|'warn', text, details?, retryTitel?}
+  const erlaubt=TITEL_ERLAUBT.includes(status);
+  const grund=erlaubt?'':('Titeländerung nur bei Status „Kandidat liegt vor“, „Kurator-freigegeben“ oder „Live“ (aktuell: '+(FREIGABE_LABELS[status]||status||'kein Kandidat')+').');
+  const t=wert.trim();
+  const eingabeFehler=!t?TITEL_FEHLER.titel_fehlt:(t.length>TITEL_MAX?TITEL_FEHLER.titel_zu_lang:'');
+  const oeffnen=()=>{setWert(seoTitle||'');setBestaetigen(false);setMsg(null);setOffen(true);};
+
+  const senden=async(titel)=>{
+    setBusy(true);setMsg(null);
+    try{
+      const headers={'Content-Type':'application/json'};
+      if(headerName&&headerValue) headers[headerName]=headerValue;
+      const res=await fetch(titelBaseFrom(apiBase),{method:'POST',headers,body:JSON.stringify({user_id:userId,reise_id:reiseId,seo_title:titel})});
+      const txt=await res.text(); let data=null; try{data=JSON.parse(txt);}catch{data=null;}
+      // Regel: Antwort ohne ok:true = Fehler (n8n liefert teils HTTP 200 mit leerem Body).
+      if(!data||typeof data!=='object'||data.ok!==true){
+        const code=(data&&data.fehler)||'';
+        if(res.status===500&&code==='nachlauf_fehler'){
+          setMsg({kind:'warn',text:TITEL_FEHLER.nachlauf_fehler+' (HTTP 500)',retryTitel:titel});
+          if(data&&data.seo_title) onChanged&&onChanged(data.seo_title); else onChanged&&onChanged(titel);
+        }else{
+          let text;
+          if(res.status===403) text=TITEL_FEHLER.keine_berechtigung;
+          else if(code==='titel_gesperrt') text=TITEL_FEHLER.titel_gesperrt+' Status: '+(FREIGABE_LABELS[data.freigabe_status||status]||data.freigabe_status||status||'—')+'.';
+          else if(code) text=TITEL_FEHLER[code]||code;
+          else text=txt?txt.substring(0,150):'Leere Antwort — vom Server abgewiesen.';
+          setMsg({kind:'err',text:text+' (HTTP '+res.status+(code?', '+code:'')+')'});
+        }
+        setBusy(false);return;
+      }
+      const hinweis=status==='live'
+        ?'Landingpage, PDF und Shop-Produkt aktualisiert.'
+        :'Landingpage aktualisiert. Das PDF zeigt den neuen Titel ab dem nächsten Lauf bzw. beim golive.';
+      setMsg({kind:'ok',text:'Titel geändert.',details:{neu:data.seo_title||titel,vorher:data.seo_title_vorher||'',slug:data.slug||'',landingpage:data.landingpage||'',pdf:data.pdf||'',hinweis}});
+      onChanged&&onChanged(data.seo_title||titel);
+      setOffen(false);setBestaetigen(false);
+    }catch(e){
+      setMsg({kind:'err',text:'Netzwerkfehler: '+e.message});
+    }
+    setBusy(false);
+  };
+
+  const box={border:'1px solid #E0D9CF',borderRadius:8,padding:'12px 14px',background:'var(--white)',marginBottom:16};
+  const knopf=(label,onClick,disabled,primary)=>(
+    <button onClick={onClick} disabled={disabled} style={{padding:'6px 14px',borderRadius:6,fontSize:13,fontWeight:600,cursor:disabled?'not-allowed':'pointer',opacity:disabled?0.5:1,border:'2px solid var(--sage)',background:primary?'var(--sage)':'var(--white)',color:primary?'#fff':'var(--sage-dark)'}}>{label}</button>
+  );
+  const msgFarbe=msg&&(msg.kind==='ok'?{bg:'#E8F5E9',b:'var(--green)',fg:'#2E7D32'}:msg.kind==='warn'?{bg:'var(--yellow)',b:'#E6D9A8',fg:'#8B7000'}:{bg:'#FFEBEE',b:'var(--red)',fg:'var(--red)'});
+  return <div style={box}>
+    <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+      <div style={{fontWeight:700,fontSize:14,color:'var(--anthrazit,#3D3D3D)'}}>Titel der Reise</div>
+      <div style={{fontSize:13,color:'#555',flex:1,minWidth:200}}>{seoTitle?<span>„{seoTitle}“</span>:<span style={{color:'#999'}}>aktueller Titel nicht geladen</span>}</div>
+      {!offen&&<span title={grund||'Ändert seo_title über WF3TITEL. Slug bleibt unverändert.'}>{knopf('Titel ändern',oeffnen,!erlaubt||busy,false)}</span>}
+    </div>
+    {!erlaubt&&<div style={{fontSize:12,color:'#888',marginTop:6}}>{grund}</div>}
+    {offen&&<div style={{marginTop:10}}>
+      <div style={{fontSize:12,color:'#666',marginBottom:6}}>Der Slug (Webadresse) bleibt unverändert. Markenzusätze wie ‚| WhisperedWays‘ werden entfernt.</div>
+      <input type="text" value={wert} disabled={busy||bestaetigen} onChange={e=>{setWert(e.target.value);setMsg(null);}} placeholder="Neuer Titel" style={{width:'100%',boxSizing:'border-box',padding:'8px 10px',fontSize:14,border:'1px solid '+(eingabeFehler&&wert?'var(--red)':'#CCC'),borderRadius:6}}/>
+      <div style={{display:'flex',justifyContent:'space-between',fontSize:12,marginTop:4}}>
+        <span style={{color:'var(--red)'}}>{wert&&eingabeFehler?eingabeFehler:''}</span>
+        <span style={{color:t.length>TITEL_MAX?'var(--red)':'#888'}}>{t.length} / {TITEL_MAX}</span>
+      </div>
+      {!bestaetigen&&<div style={{display:'flex',gap:8,marginTop:8}}>
+        {knopf('Weiter',()=>setBestaetigen(true),!!eingabeFehler||busy||t===(seoTitle||'').trim(),true)}
+        {knopf('Abbrechen',()=>{setOffen(false);setBestaetigen(false);},busy,false)}
+      </div>}
+      {bestaetigen&&<div style={{marginTop:10,padding:'10px 12px',background:'#F5F0EB',borderRadius:6,fontSize:13}}>
+        <div><b>Alt:</b> {seoTitle?'„'+seoTitle+'“':<span style={{color:'#999'}}>nicht geladen (wird nach dem Ändern aus der Antwort angezeigt)</span>}</div>
+        <div><b>Neu:</b> „{t}“</div>
+        <div style={{display:'flex',gap:8,marginTop:8}}>
+          {knopf(busy?'Wird geändert …':'Titel jetzt ändern',()=>senden(t),busy,true)}
+          {knopf('Zurück',()=>setBestaetigen(false),busy,false)}
+        </div>
+      </div>}
+    </div>}
+    {msg&&<div style={{marginTop:10,padding:'8px 12px',borderRadius:6,fontSize:13,background:msgFarbe.bg,border:'1px solid '+msgFarbe.b,color:msgFarbe.fg}}>
+      <div style={{fontWeight:600}}>{msg.text}</div>
+      {msg.details&&<div style={{color:'#3D3D3D',marginTop:4,lineHeight:1.5}}>
+        <div>Neuer Titel: „{msg.details.neu}“</div>
+        {msg.details.vorher&&<div>Vorher: „{msg.details.vorher}“</div>}
+        {msg.details.slug&&<div>Slug (unverändert): {msg.details.slug}</div>}
+        <div>{msg.details.hinweis}</div>
+      </div>}
+      {msg.retryTitel&&<div style={{marginTop:6}}>{knopf(busy?'Läuft …':'Erneut',()=>senden(msg.retryTitel),busy,true)}</div>}
+    </div>}
+  </div>;
+}
+
 function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onApplied}){
   const korr=useKorrekturEndpoint({apiBase,headerName,headerValue,userId,role});
   const[data,setData]=useState(null);        // Antwort `get`: {ziel_feld, paare:[…]}
@@ -2004,7 +2114,7 @@ function App(){
   const[actionToast,setActionToast]=useState(null); // {kind:'ok'|'err',msg}
   // === v0.20.0 (Aufgabe 49): Freigabe-Achse (Kandidaten-Review) ===
   // Aus der Lade-Strecke gelesen (Kontrakt §4, Spalten CI–CM). Getrennt von der Entwurfs-Achse.
-  const[freigabe,setFreigabe]=useState({status:'',reise_id:'',kandidat_pdf_url:'',kandidat_generated_at:'',freigabe_kurator_at:'',freigabe_admin_at:'',pdf_url:''});
+  const[freigabe,setFreigabe]=useState({status:'',reise_id:'',kandidat_pdf_url:'',kandidat_generated_at:'',freigabe_kurator_at:'',freigabe_admin_at:'',pdf_url:'',seo_title:''});  // v0.33.0: seo_title (b-NEU-1, sobald /load-draft liefert)
   const[lastSeenKandidatAt,setLastSeenKandidatAt]=useState('');   // F5: Referenz für Abweisungs-Erkennung (K-A1)
   // v0.22.0 (P8): neue PDF-Quelle → Spinner wieder anzeigen, bis das load-Event des iframes feuert.
   useEffect(()=>{setPdfFrameLoaded(false);},[freigabe.kandidat_pdf_url,freigabe.pdf_url,freigabe.kandidat_generated_at]); // v0.29.5: auch bei neuer Versionskennung
@@ -2828,7 +2938,8 @@ function App(){
       kandidat_generated_at:d.kandidat_generated_at||'',
       freigabe_kurator_at:d.freigabe_kurator_at||'',
       freigabe_admin_at:d.freigabe_admin_at||'',
-      pdf_url:d.pdf_url||''
+      pdf_url:d.pdf_url||'',
+      seo_title:d.seo_title||''  // v0.33.0: liefert /load-draft erst nach b-NEU-1 (c)
     };
     setFreigabe(fg);
     setLastSeenKandidatAt(fg.kandidat_generated_at||'');
@@ -4873,7 +4984,7 @@ function App(){
       const d=await apiCall('GET',`/load-draft?entwurf_id=${encodeURIComponent(entwurfId)}&user_id=${encodeURIComponent(currentUserId)}&role=${encodeURIComponent(role)}`);
       if(!(d&&d.success&&d.mode==='single')){if(pruefeLoginAblehnung(d)) return;throw new Error(d&&d.error?d.error:'Laden fehlgeschlagen.');}
       const neu=d.kandidat_generated_at||'';
-      setFreigabe(p=>({...p,status:d.freigabe_status||p.status,reise_id:d.reise_id||p.reise_id,kandidat_pdf_url:d.kandidat_pdf_url||p.kandidat_pdf_url,kandidat_generated_at:neu,freigabe_kurator_at:d.freigabe_kurator_at||p.freigabe_kurator_at,freigabe_admin_at:d.freigabe_admin_at||p.freigabe_admin_at,pdf_url:d.pdf_url||p.pdf_url}));
+      setFreigabe(p=>({...p,status:d.freigabe_status||p.status,reise_id:d.reise_id||p.reise_id,kandidat_pdf_url:d.kandidat_pdf_url||p.kandidat_pdf_url,kandidat_generated_at:neu,freigabe_kurator_at:d.freigabe_kurator_at||p.freigabe_kurator_at,freigabe_admin_at:d.freigabe_admin_at||p.freigabe_admin_at,pdf_url:d.pdf_url||p.pdf_url,seo_title:d.seo_title||p.seo_title}));
       // v0.23.2: auch die Entwurfs-Achse mitziehen. /load-draft liefert d.status; ohne diese Zeile blieb
       // tripStatus nach einem WF3PDF-Lauf lokal auf 'in_generierung' hängen (oberer Sperr-Hinweis +
       // kandidatVeraltet), obwohl der Kandidat schon frisch war — bislang nur per vollem Reload auflösbar.
@@ -5083,7 +5194,9 @@ function App(){
   // verlässt die Vorschau über den "← Zurück zum Formular"-Button im JSON-View.
   // v0.30.0 (Aufgabe 81): Reiter „Endredaktion“ nur für admin/curator_master und nur mit Kandidat.
   const korrekturErlaubt=canManage&&!!freigabe.reise_id&&(freigabe.status==='kandidat'||freigabe.status==='kurator_freigegeben');
-  const tabs=[{id:'whisperer',label:'Whisperer-Profil',icon:'👤'},{id:'trip',label:'Reise-Eingabe',icon:'✈️'},{id:'tage',label:'Tagesplanung',icon:'📅'},...(canManage?[{id:'interview',label:'Interview',icon:'🎙️'},{id:'bilder',label:'Bilder',icon:'🖼️'},...(korrekturErlaubt?[{id:'korrektur',label:'Endredaktion',icon:'✏️'}]:[]),{id:'admin',label:'Admin',icon:'⚙️'}]:[])];
+  // v0.33.0 (Auftrag 5): admin sieht den Reiter bei jeder Reise mit reise_id (Titel ändern auch bei live; sonst ausgegraut mit Grund).
+  const titelSichtbar=role==='admin'&&!!freigabe.reise_id;
+  const tabs=[{id:'whisperer',label:'Whisperer-Profil',icon:'👤'},{id:'trip',label:'Reise-Eingabe',icon:'✈️'},{id:'tage',label:'Tagesplanung',icon:'📅'},...(canManage?[{id:'interview',label:'Interview',icon:'🎙️'},{id:'bilder',label:'Bilder',icon:'🖼️'},...((korrekturErlaubt||titelSichtbar)?[{id:'korrektur',label:'Endredaktion',icon:'✏️'}]:[]),{id:'admin',label:'Admin',icon:'⚙️'}]:[])];
 
   // Render-Gate: ohne eingeloggten User wird der Login-Screen gezeigt, App-UI bleibt verborgen.
   if(!currentUser){
@@ -5112,7 +5225,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.32.0 (Alternativen parken)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.33.0 (Titel ändern)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -6015,6 +6128,18 @@ function App(){
       />}
 
       {/* v0.30.0 (Aufgabe 81): TAB ENDREDAKTION — Korrekturpaare über WF3KORR; PDF bleibt rechts im Split (E1=a). */}
+      {/* v0.33.0 (Auftrag 5): Titel ändern (WF3TITEL) — nur admin, oberhalb der Korrekturpaare. */}
+      {!showJson&&tab==='korrektur'&&titelSichtbar&&<TitelAendernBlock
+        key={'titel-'+freigabe.reise_id}
+        reiseId={freigabe.reise_id}
+        status={freigabe.status}
+        seoTitle={freigabe.seo_title}
+        userId={currentUserId}
+        apiBase={apiBase}
+        headerName={authHeaderName}
+        headerValue={authHeaderValue}
+        onChanged={(neu)=>setFreigabe(p=>({...p,seo_title:neu||p.seo_title}))}
+      />}
       {!showJson&&tab==='korrektur'&&(korrekturErlaubt
         ?<EndredaktionTab
           key={freigabe.reise_id}
@@ -6026,7 +6151,7 @@ function App(){
           headerValue={authHeaderValue}
           onApplied={(pdfUrl)=>setFreigabe(p=>({...p,kandidat_pdf_url:pdfUrl||p.kandidat_pdf_url,kandidat_generated_at:new Date().toISOString()}))}
         />
-        :<div style={{padding:'30px 4px',color:'#888',fontSize:14}}>Endredaktion ist nur verfügbar, wenn für die geladene Reise ein Kandidat vorliegt (Status „Kandidat liegt vor“ oder „Kurator-freigegeben“).</div>)}
+        :<div style={{padding:'30px 4px',color:'#888',fontSize:14}}>Korrekturpaare sind nur verfügbar, wenn für die geladene Reise ein Kandidat vorliegt (Status „Kandidat liegt vor“ oder „Kurator-freigegeben“).</div>)}
 
       {/* v0.26.1 (Brief e→b 2026-10-09 B1/B2/B3): Tab „Interview“ — nur admin/curator_master. */}
       {!showJson&&tab==='interview'&&canManage&&(()=>{
