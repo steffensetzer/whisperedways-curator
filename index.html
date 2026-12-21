@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.34.0 (Niri)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.34.1 (Niri)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -2076,16 +2076,20 @@ function niriForm(p){
   f.komfort=niriArr(p.komfort_bandbreite_json);
   f.fotos=niriArr(p.profilfoto_urls_json);
   f.rechte=niriArr(p.profilfoto_rechte_json);
+  // v0.34.1: Aufbau laut Prompt niri_extrakt 2,001.
+  f.erfahrung=niriObj(p.reiseerfahrung_json);
+  f.offenlegung={anbieter_beziehung:null,anbieter_text:'',selbst_bezahlt:null,bezahlt_text:'',...niriObj(p.offenlegung_json)};
   return f;
 }
 // Formular → Spalten für whisperer-profil-speichern (Whitelist WF-NIRI). Nicht enthalten, da nicht in der Whitelist
-// oder nur lesend: geburtsdatum, nationalitaet, familienstand, begl_*, freigabe_am, reiseerfahrung_json, offenlegung_json.
+// oder nur lesend: geburtsdatum, nationalitaet, familienstand, begl_*, freigabe_am.
 function niriSpalten(f){
   const o={};NIRI_TXT.forEach(k=>{o[k]=niriStr(f[k]).trim();});
   o.wohnsitz_oeffentlich=!!f.wohnsitz_oeffentlich;o.begleitung_aktiv=!!f.begleitung_aktiv;
   o.sprachen_json=JSON.stringify(f.sprachen);o.regionen_json=JSON.stringify(f.regionen);
   o.insider_tiefe_json=JSON.stringify(f.insider_tiefe);o.komfort_bandbreite_json=JSON.stringify(f.komfort);
   o.profilfoto_urls_json=JSON.stringify(f.fotos);o.profilfoto_rechte_json=JSON.stringify(f.rechte);
+  o.reiseerfahrung_json=JSON.stringify(f.erfahrung);o.offenlegung_json=JSON.stringify(f.offenlegung);
   return o;
 }
 // Nur geänderte Spalten senden: c lässt nicht gelieferte Felder unverändert.
@@ -2104,7 +2108,7 @@ function niriFehlerhaft(f){
   return m;
 }
 // Sperrt nur das Veröffentlichen (Pflichtangaben Konzept Niri §4).
-function niriUnvollstaendig(f,profil){
+function niriUnvollstaendig(f){
   const m=[];
   if(!niriAnzeigename(f)) m.push('Anzeigename (aus Namensform)');
   if(!f.leitsatz.trim()) m.push('Leitsatz');else if(f.leitsatz.trim().length>150) m.push('Leitsatz länger als 150 Zeichen');
@@ -2117,7 +2121,9 @@ function niriUnvollstaendig(f,profil){
   if(!f.komfort.length) m.push('Komfort-Bandbreite');
   if(!f.fotos.length) m.push('Mindestens ein Foto');
   else if(niriRechteFuer(f.fotos,f.rechte).some(r=>!niriStr(r.urheber).trim()||r.nutzung_website_und_reiseprogramme!==true||typeof r.personen_erkennbar!=='boolean')) m.push('Fotorechte je Foto');
-  if(!Object.keys(niriObj(profil&&profil.offenlegung_json)).length&&!niriArr(profil&&profil.offenlegung_json).length) m.push('Offenlegung');
+  const of=f.offenlegung;
+  if(!['keine','ja'].includes(of.anbieter_beziehung)||!['ja','teilweise','nein'].includes(of.selbst_bezahlt)) m.push('Offenlegung');
+  else if(of.anbieter_beziehung==='ja'&&!niriStr(of.anbieter_text).trim()) m.push('Offenlegung: Beziehung beschreiben');
   return m;
 }
 
@@ -2126,15 +2132,15 @@ const niriMockDaten=()=>[
   {whisperer_id:'WHISP-MOCK-1001',vorname:'Ida',nachname:'Beispiel',email:'ida@example.org',telefon:'+49 30 000000',status:'interessent',user_id:'',quelle:'formular',interessent_nachricht:'[Mock] Ich kenne Kreta gut.'},
   {whisperer_id:'WHISP-MOCK-1002',vorname:'Jonas',nachname:'',email:'jonas@example.org',status:'niri_laeuft',user_id:'',quelle:'formular',niri:{fortschritt:{erledigt:6,gesamt:13},fehlend:[]}},
   {whisperer_id:'WHISP-MOCK-1003',vorname:'Mara',nachname:'Muster',email:'mara@example.org',telefon:'',status:'profil_eingereicht',user_id:'',quelle:'formular',namensform:'vorname',pseudonym:'',anzeigename:'Mara',slug:'',
-    wohnsitz:'Hamburg',wohnsitz_oeffentlich:false,leitsatz:'[Mock] Kreta abseits der Küstenstraße.',kurz_bio:'[Mock] Ich reise seit vielen Jahren nach Kreta.',kurztext_reise:'[Mock] Mara kennt die Bergdörfer im Süden.',beruf:'Lehrerin',
+    wohnsitz:'Hamburg; Deutschland',wohnsitz_oeffentlich:false,leitsatz:'[Mock] Kreta abseits der Küstenstraße.',kurz_bio:'[Mock] Ich reise seit vielen Jahren nach Kreta.',kurztext_reise:'[Mock] Mara kennt die Bergdörfer im Süden.',beruf:'Lehrerin',
     sprachen_json:'[{"sprache":"Deutsch","niveau":"Muttersprache"},{"sprache":"Griechisch","niveau":null}]',regionen_json:'["kreta","italien"]',insider_tiefe_json:'{"kreta":2}',
     pre_curation:3,programm_dichte:'',komfort_bandbreite_json:'["Solide"]',begleitung_aktiv:false,kanal_instagram:'https://instagram.com/beispiel',kanal_website:'',kanal_linkedin:'',kanal_sonstige:'',
     profilfoto_urls_json:'["https://drive.google.com/file/d/MOCKFOTO1/view","https://drive.google.com/file/d/MOCKFOTO2/view"]',
     profilfoto_rechte_json:'[{"foto_id":"MOCKFOTO1","urheber":"Mara Muster","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":false,"hochgeladen_at":"2026-12-20T18:00:00.000Z"},{"foto_id":"MOCKFOTO2","urheber":"T. Test","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":true,"hochgeladen_at":"2026-12-20T18:05:00.000Z"}]',
-    reiseerfahrung_json:'{"mock":"Aufbau noch nicht geprüft"}',offenlegung_json:'{"mock":"Aufbau noch nicht geprüft"}',niri:{fortschritt:{erledigt:13,gesamt:13},fehlend:['sprachen_json']}},
+    reiseerfahrung_json:'{"kreta":{"reisen":12,"zuletzt":2026,"wochen":30},"italien":{"reisen":null,"zuletzt":2024,"wochen":null}}',offenlegung_json:'{"anbieter_beziehung":"ja","anbieter_text":"[Mock] Freundin führt eine Pension.","selbst_bezahlt":null,"bezahlt_text":""}',niri:{fortschritt:{erledigt:13,gesamt:13},fehlend:['sprachen_json']}},
   {whisperer_id:'WHISP-MOCK-1004',vorname:'Vera',nachname:'Vorlage',email:'vera@example.org',status:'veroeffentlicht',user_id:'user_098',namensform:'voller_name',anzeigename:'Vera Vorlage',slug:'vera-vorlage',leitsatz:'[Mock] Leitsatz',kurz_bio:'[Mock] Bio',kurztext_reise:'[Mock] Kurztext',
     sprachen_json:'[{"sprache":"Deutsch","niveau":"Muttersprache"}]',regionen_json:'["italien"]',insider_tiefe_json:'{"italien":4}',pre_curation:'2',programm_dichte:'3',komfort_bandbreite_json:'["Komfortabel"]',
-    profilfoto_urls_json:'["https://drive.google.com/thumbnail?id=MOCKFOTO3&sz=w1200"]',profilfoto_rechte_json:'[{"foto_id":"MOCKFOTO3","urheber":"V. Vorlage","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":false}]',offenlegung_json:'{"mock":"x"}'},
+    profilfoto_urls_json:'["https://drive.google.com/thumbnail?id=MOCKFOTO3&sz=w1200"]',profilfoto_rechte_json:'[{"foto_id":"MOCKFOTO3","urheber":"V. Vorlage","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":false}]',offenlegung_json:'{"anbieter_beziehung":"keine","anbieter_text":"","selbst_bezahlt":"ja","bezahlt_text":""}'},
   {whisperer_id:'WHISP-20261220193933',vorname:'Testa',nachname:'Niritest',email:'testa@example.org',status:'entwurf',user_id:'',namensform:'vorname',anzeigename:'Testa'},
   {whisperer_id:'WHISP-MOCK-1005',vorname:'Zoe',nachname:'Zurück',email:'zoe@example.org',status:'zurueckgezogen',user_id:''}
 ];
@@ -2202,11 +2208,12 @@ function NiriVorschau({form,regionLabel,onClose}){
         {zeile('Über mich',form.kurz_bio)}
         {zeile('Kurztext für Reiseseite und PDF',form.kurztext_reise)}
         {zeile('Beruf',form.beruf)}
-        {form.wohnsitz_oeffentlich&&zeile('Lebt in',form.wohnsitz)}
+        {form.wohnsitz_oeffentlich&&zeile('Lebt in',form.wohnsitz.split(';').map(x=>x.trim()).filter(Boolean).join(', '))}
         {zeile('Sprachen',form.sprachen.filter(s=>s.sprache).map(s=>s.sprache+(s.niveau?' ('+s.niveau+')':'')).join(', '))}
         {zeile('Regionen',form.regionen.map(r=>regionLabel(r)+(form.insider_tiefe[r]?' ('+(NIRI_TIEFE[Number(form.insider_tiefe[r])-1]||form.insider_tiefe[r])+')':'')).join(', '))}
         {kan.length>0&&zeile('Kanäle',kan.map(([k,l])=>l+': '+form[k].trim()).join('\n'))}
-        <div style={{fontSize:12,color:'#888',marginTop:12}}>Reiseerfahrung und Offenlegung fehlen in dieser Vorschau.</div>
+        {zeile('Reiseerfahrung',form.regionen.map(r=>{const e=niriObj(form.erfahrung[r]);const t=[e.reisen!=null&&'Reisen: '+e.reisen,e.zuletzt!=null&&'zuletzt '+e.zuletzt,e.wochen!=null&&'Wochen gesamt: '+e.wochen].filter(Boolean).join(', ');return t&&regionLabel(r)+' – '+t;}).filter(Boolean).join('\n'))}
+        {zeile('Offenlegung',[['anbieter_beziehung','Beziehung zu Anbietern','anbieter_text'],['selbst_bezahlt','Reisen selbst bezahlt','bezahlt_text']].filter(([k])=>form.offenlegung[k]&&form.offenlegung[k]!=='null').map(([k,l,t])=>l+': '+form.offenlegung[k]+(niriStr(form.offenlegung[t]).trim()?' – '+niriStr(form.offenlegung[t]).trim():'')).join('\n'))}
       </div>
     </div>
   </div>;
@@ -2356,15 +2363,17 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
   // und beendet damit das Niri-Gespräch — deshalb hier gesperrt.
   const speicherGrund=['interessent','niri_laeuft'].includes(status)?'Speichern gesperrt, solange das Niri-Gespräch aussteht oder läuft: Es würde den Status auf „Entwurf“ setzen und das Gespräch beenden.':status==='zurueckgezogen'?'Profil ist zurückgezogen.':'';
   const blocker=form?niriFehlerhaft(form):[];
-  const fehlt=form?niriUnvollstaendig(form,profil):[];
+  const fehlt=form?niriUnvollstaendig(form):[];
   const pubGrund=NIRI_NIE_VEROEFFENTLICHEN.includes(wahl)?'Testzeile — wird nie veröffentlicht.':!['entwurf','veroeffentlicht'].includes(status)?'Erst nach Prüfung und Speichern (Status „Entwurf“).':geaendert?'Erst speichern.':(blocker.length||fehlt.length)?'Pflichtangaben fehlen.':'';
   const rechte=form?niriRechteFuer(form.fotos,form.rechte):[];
   const setRecht=(i,k,v)=>set('rechte',rechte.map((r,j)=>j===i?{...r,[k]:v}:r));
-  const setRegionen=regs=>setForm(f=>{const t={...f.insider_tiefe};Object.keys(t).forEach(k=>{if(!regs.includes(k))delete t[k];});regs.forEach(r=>{if(!f.regionen.includes(r)&&!t[r])t[r]=3;});return {...f,regionen:regs,insider_tiefe:t};}); // L-WW-140: Startwert wird gespeichert
+  const setRegionen=regs=>setForm(f=>{const t={...f.insider_tiefe};Object.keys(t).forEach(k=>{if(!regs.includes(k))delete t[k];});regs.forEach(r=>{if(!f.regionen.includes(r)&&!t[r])t[r]=3;});const e={...f.erfahrung};Object.keys(e).forEach(k=>{if(!regs.includes(k))delete e[k];});regs.forEach(r=>{if(!f.regionen.includes(r)&&!e[r])e[r]={reisen:null,zuletzt:null,wochen:null};});return {...f,regionen:regs,insider_tiefe:t,erfahrung:e};}); // L-WW-140: Startwert wird gespeichert
   const fremdeRegionen=form?form.regionen.filter(r=>!(regionenOpts||[]).some(o=>(o.value||o)===r)):[];
   const mf=msg&&({ok:{bg:'#E8F5E9',b:'var(--green)',fg:'#2E7D32'},warn:{bg:'var(--yellow)',b:'#E6D9A8',fg:'#7A5A00'},err:{bg:'#FFEBEE',b:'var(--red)',fg:'#B71C1C'}})[msg.kind];
   const niri=(profil&&profil.niri)||null;
   const reihe={display:'flex',flexWrap:'wrap',gap:16};
+  const setErf=(r,k,v)=>{const z=v.replace(/\D/g,'').slice(0,4);set('erfahrung',{...form.erfahrung,[r]:{reisen:null,zuletzt:null,wochen:null,...niriObj(form.erfahrung[r]),[k]:z===''?null:Number(z)}});};
+  const setOff=(k,v)=>set('offenlegung',{...form.offenlegung,[k]:v});
   const setSpr=(i,k,v)=>set('sprachen',form.sprachen.map((s,j)=>j===i?{...s,[k]:v}:s));
   const mitWert=(opts,v)=>v&&!opts.includes(v)?[v,...opts]:opts;
 
@@ -2451,7 +2460,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
             <div style={{display:'flex',gap:8}}><input aria-label="Slug" style={iStyle} value={form.slug} disabled={status==='veroeffentlicht'} onChange={e=>set('slug',e.target.value)}/>{status!=='veroeffentlicht'&&knopf('Vorschlagen',()=>set('slug',niriSlug(niriAnzeigename(form))),!niriAnzeigename(form))}</div>
           </Field>
           <div className="field-row" style={reihe}>
-            <Field label="Lebt in" badge="OPTIONAL" half><TI value={form.wohnsitz} onChange={v=>set('wohnsitz',v)}/></Field>
+            <Field label="Lebt in" badge="OPTIONAL" half hint="Ort; Land"><TI value={form.wohnsitz} onChange={v=>set('wohnsitz',v)}/></Field>
             <Field label="Wohnort öffentlich zeigen?" half><Radio name="niri-wohn" options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={form.wohnsitz_oeffentlich?'ja':'nein'} onChange={v=>set('wohnsitz_oeffentlich',v==='ja')}/></Field>
           </div>
         </Section>
@@ -2484,7 +2493,9 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
         <Section title="Regionen" icon="🗺️">
           <Field label="Regionen und Länder" badge="PFLICHT"><MC options={regionenOpts} value={form.regionen} onChange={setRegionen} columns={3}/></Field>
           {fremdeRegionen.length>0&&<div style={{fontSize:13,marginBottom:12}}>Nicht in der Auswahlliste: {fremdeRegionen.map(r=><span key={r} style={{display:'inline-flex',gap:6,alignItems:'center',background:'var(--sage-light)',borderRadius:12,padding:'2px 10px',marginRight:6}}>{r}<button type="button" aria-label={r+' entfernen'} onClick={()=>setRegionen(form.regionen.filter(x=>x!==r))} style={{border:'none',background:'none',cursor:'pointer',fontSize:14}}>×</button></span>)}</div>}
-          {form.regionen.map(r=><Field key={r} label={'Insider-Tiefe: '+regionLabel(r)}><NiriRegler labels={NIRI_TIEFE} value={form.insider_tiefe[r]} onChange={v=>set('insider_tiefe',{...form.insider_tiefe,[r]:v})}/></Field>)}
+          {form.regionen.map(r=><Field key={r} label={'Insider-Tiefe: '+regionLabel(r)}><NiriRegler labels={NIRI_TIEFE} value={form.insider_tiefe[r]} onChange={v=>set('insider_tiefe',{...form.insider_tiefe,[r]:v})}/>
+            <div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:8}}>{[['reisen','Anzahl Reisen'],['zuletzt','Zuletzt (Jahr)'],['wochen','Wochen gesamt']].map(([k,l])=><label key={k} style={{fontSize:12,color:'#666'}}>{l}<input inputMode="numeric" data-niri-erf={r+'.'+k} style={{...iStyle,width:110,display:'block',marginTop:2}} value={niriStr(niriObj(form.erfahrung[r])[k])} onChange={e=>setErf(r,k,e.target.value)}/></label>)}</div>
+          </Field>)}
         </Section>
         <Section title="Reisestil" icon="🎯">
           <Field label="Planungsintensität" badge="PFLICHT"><NiriRegler labels={NIRI_PLANUNG} value={form.pre_curation} onChange={v=>set('pre_curation',String(v))}/></Field>
@@ -2492,11 +2503,13 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
           <Field label="Komfort-Bandbreite" badge="PFLICHT"><MC options={[...NIRI_KOMFORT,...form.komfort.filter(x=>!NIRI_KOMFORT.includes(x))]} value={form.komfort} onChange={v=>set('komfort',v)} columns={3}/></Field>
           <Field label="Begleitet auch Reisen?" hint="Intern, nicht öffentlich"><Radio name="niri-begl" options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={form.begleitung_aktiv?'ja':'nein'} onChange={v=>set('begleitung_aktiv',v==='ja')}/></Field>
         </Section>
+        <Section title="Offenlegung" icon="🔎">
+          <Field label="Beziehung zu Anbietern in eigenen Reisen?" badge="PFLICHT"><Radio name="niri-anb" options={[{value:'keine',label:'Keine'},{value:'ja',label:'Ja'}]} value={['keine','ja'].includes(form.offenlegung.anbieter_beziehung)?form.offenlegung.anbieter_beziehung:''} onChange={v=>setOff('anbieter_beziehung',v)}/></Field>
+          <Field label="Erläuterung zur Beziehung" badge={form.offenlegung.anbieter_beziehung==='ja'?'PFLICHT':'OPTIONAL'}><TA rows={2} value={niriStr(form.offenlegung.anbieter_text)} onChange={v=>setOff('anbieter_text',v)}/></Field>
+          <Field label="Reisen selbst bezahlt?" badge="PFLICHT"><Radio name="niri-bez" options={[{value:'ja',label:'Ja'},{value:'teilweise',label:'Teilweise'},{value:'nein',label:'Nein'}]} value={['ja','teilweise','nein'].includes(form.offenlegung.selbst_bezahlt)?form.offenlegung.selbst_bezahlt:''} onChange={v=>setOff('selbst_bezahlt',v)}/></Field>
+          <Field label="Erläuterung zur Bezahlung" badge="OPTIONAL"><TA rows={2} value={niriStr(form.offenlegung.bezahlt_text)} onChange={v=>setOff('bezahlt_text',v)}/></Field>
+        </Section>
       </fieldset>
-      {/* Aufbau steht im Prompt niri_extrakt 2,001 — bis zur Prüfung nur lesend und nicht im Speicheraufruf. */}
-      <Section title="Reiseerfahrung und Offenlegung (nur lesen)" icon="🔎">
-        {[['reiseerfahrung_json','Reiseerfahrung'],['offenlegung_json','Offenlegung']].map(([k,l])=><Field key={k} label={l}><pre style={{fontSize:12,whiteSpace:'pre-wrap',wordBreak:'break-word',background:'var(--beige-light)',border:'1px solid #E0E0E0',borderRadius:6,padding:10,margin:0}}>{(()=>{const v=safeJson(profil[k],profil[k]||'');return v===''?'(leer)':typeof v==='string'?v:JSON.stringify(v,null,2);})()}</pre></Field>)}
-      </Section>
 
       <div style={{...kasten,marginTop:20}} data-niri="aktionen">
         {blocker.length>0&&!speicherGrund&&<div style={{fontSize:13,color:'#B71C1C',marginBottom:8}}>Vor dem Speichern: {blocker.join(' · ')}</div>}
@@ -5727,7 +5740,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.34.0 (Niri)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.34.1 (Niri)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
