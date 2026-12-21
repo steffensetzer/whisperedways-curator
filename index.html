@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.33.0 (Titel ändern)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.34.0 (Niri)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -601,7 +601,8 @@ function JsonView({data}){
 // für Embed-Vorschauen vorgesehen, liefert echte Bild-Bytes und akzeptiert eine Größe (sz=wXXXX).
 // Backend (WF1 v2.7.1+) liefert ab jetzt direkt `thumbnail?id=ID&sz=w1200`. Diese Funktion ist die
 // defensive Brücke für Alt-Einträge im Sheet, die noch das `uc?id=`-Format haben.
-const DRIVE_UC_RE=/^https:\/\/drive\.google\.com\/uc\?id=([a-zA-Z0-9_-]+)/;
+// v0.34.0: zusätzlich Ansichtslinks /file/d/<id>/view (WF-NIRI niri-foto).
+const DRIVE_UC_RE=/^https:\/\/drive\.google\.com\/(?:uc\?id=|file\/d\/)([a-zA-Z0-9_-]+)/;
 function toEmbedUrl(url){
   if(!url||typeof url!=='string') return url;
   const m=url.match(DRIVE_UC_RE);
@@ -2014,6 +2015,504 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
   </div>;
 }
 
+// ===================== v0.34.0: AUFTRAG 6A — NIRI IM CURATOR (WF-NIRI, nur admin) =====================
+// Brief e→b 2026-12-19 Teil A, e-D294/e-D301; geprüft gegen den Export WF-NIRI v1.0.2 (Node „Admin Plan“).
+// Eigener Schreibweg mit Schlüssel whisperer_id — getrennt vom Login-Profil (/whisperer-save, Schlüssel user_id).
+// Endpunkte: whisperer-anlegen, niri-link, whisperer-profil-speichern, profil-veroeffentlichen (WF-NIRI);
+// Liste: WF-INT profil_liste. Fehler {ok:false, fehler, hinweis}; Antwort ohne ok:true = Fehler.
+// whisperer-profil-laden existiert noch NICHT (Kontraktvorschlag b→c 2026-12-21). Erst nach Lieferung durch c
+// auf true setzen; bis dahin ist das Profilformular nur im Mock-Modus bedienbar.
+const NIRI_PROFIL_LADEN_LIVE=false;
+const niriBaseFrom=apiBase=>apiBase.replace(/\/reise-api-ww-v2\/?$/,'');
+const NIRI_TIMEOUT=120000; // Sheets-Knoten bei c: bis 5 Versuche mit je 5 s Pause, Lesen und Schreiben
+const NIRI_STATUS={
+  interessent:{label:'Interessent',bg:'#EEF2F7',fg:'#46627F'},
+  niri_laeuft:{label:'Niri läuft',bg:'#FFF4CC',fg:'#7A5A00'},
+  profil_eingereicht:{label:'Profil eingereicht',bg:'#FCE4DC',fg:'#A8432A'},
+  entwurf:{label:'Entwurf (geprüft)',bg:'var(--sage-light)',fg:'var(--sage-dark)'},
+  veroeffentlicht:{label:'Veröffentlicht',bg:'#E8F5E9',fg:'#2E7D32'},
+  zurueckgezogen:{label:'Zurückgezogen',bg:'#EEE',fg:'#777'}
+};
+// Testzeilen, die nie veröffentlicht werden (Übergabe c 2026-12-20, Konzept Niri §10).
+const NIRI_NIE_VEROEFFENTLICHEN=['WHISP-20261220193933','WHISP-20261220204934','WHISP-20261111199999'];
+const NIRI_FEHLER={
+  user_id_fehlt:'Keine user_id übergeben — bitte neu einloggen.',
+  nicht_berechtigt:'Nur Admins dürfen diese Aktion ausführen.',
+  whisperer_unbekannt:'Diese whisperer_id gibt es im Tab „Whisperer“ nicht (mehr). Liste neu laden.',
+  pflichtfeld_fehlt:'Pflichtfeld fehlt oder ist ungültig.',
+  email_vorhanden:'Zu dieser E-Mail gibt es schon ein Profil.',
+  status_unzulaessig:'In diesem Status nicht möglich.',
+  feld_ungueltig:'Ein Feld hat einen ungültigen Wert.',
+  sheets_nicht_erreichbar:'Google Sheets ist gerade nicht erreichbar.',
+  technischer_fehler:'Technischer Fehler im Workflow (an WF2 gemeldet).',
+  nicht_umgesetzt:'Noch nicht umgesetzt: Profilseiten folgen mit Aufgabe 18.'
+};
+const NIRI_MAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NIRI_FOTO_ID_RE=/(?:\/file\/d\/|[?&]id=)([a-zA-Z0-9_-]+)/;
+const niriFotoId=u=>{const m=NIRI_FOTO_ID_RE.exec(String(u||''));return m?m[1]:'';};
+const niriStr=v=>v===null||v===undefined?'':String(v);
+const niriBool=v=>v===true||niriStr(v).trim().toLowerCase()==='true';
+const niriArr=v=>{const x=safeJson(v,[]);return Array.isArray(x)?x:[];};
+const niriObj=v=>{const x=safeJson(v,{});return x&&typeof x==='object'&&!Array.isArray(x)?x:{};};
+const niriUrlOk=v=>{if(!v)return true;try{const u=new URL(v);return (u.protocol==='https:'||u.protocol==='http:')&&/\.[a-z]{2,}$/i.test(u.hostname);}catch{return false;}};
+const niriSlug=s=>niriStr(s).toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+const NIRI_TXT=['vorname','nachname','email','telefon','namensform','pseudonym','slug','wohnsitz','leitsatz','kurz_bio','kurztext_reise','beruf','kanal_instagram','kanal_website','kanal_linkedin','kanal_sonstige','pre_curation','programm_dichte'];
+const NIRI_KANAELE=[['kanal_instagram','Instagram'],['kanal_website','Website'],['kanal_linkedin','LinkedIn'],['kanal_sonstige','Sonstiger Kanal']];
+const NIRI_TIEFE=['Tourist','Kenner','Insider','Experte','Heimat'];
+const NIRI_PLANUNG=['Offen','Grobgerüst','Tagesstruktur','Stunden-Plan','Minutiös'];
+const NIRI_DICHTE=['Sehr ruhig','Entspannt','Ausgewogen','Voll','Intensiv'];
+const NIRI_KOMFORT=['Einfach/Authentisch','Solide','Komfortabel','Premium','Luxus'];
+const NIRI_SPRACHEN=['Deutsch','Englisch','Französisch','Spanisch','Italienisch','Portugiesisch','Niederländisch','Russisch','Polnisch','Türkisch','Arabisch','Chinesisch','Japanisch','Andere'];
+const NIRI_NIVEAUS=['Muttersprache','Fließend','Gut','Grundkenntnisse'];
+
+// Sheet-Zeile → Formular. Leere Werte bleiben leer (kein stiller Startwert).
+function niriForm(p){
+  const f={};NIRI_TXT.forEach(k=>{f[k]=niriStr(p[k]);});
+  f.wohnsitz_oeffentlich=niriBool(p.wohnsitz_oeffentlich);
+  f.begleitung_aktiv=niriBool(p.begleitung_aktiv);
+  f.sprachen=niriArr(p.sprachen_json).map(s=>s&&typeof s==='object'?{...s,sprache:niriStr(s.sprache),niveau:niriStr(s.niveau)}:{sprache:niriStr(s),niveau:''});
+  f.regionen=niriArr(p.regionen_json).map(niriStr).filter(Boolean);
+  f.insider_tiefe=niriObj(p.insider_tiefe_json);
+  f.komfort=niriArr(p.komfort_bandbreite_json);
+  f.fotos=niriArr(p.profilfoto_urls_json);
+  f.rechte=niriArr(p.profilfoto_rechte_json);
+  return f;
+}
+// Formular → Spalten für whisperer-profil-speichern (Whitelist WF-NIRI). Nicht enthalten, da nicht in der Whitelist
+// oder nur lesend: geburtsdatum, nationalitaet, familienstand, begl_*, freigabe_am, reiseerfahrung_json, offenlegung_json.
+function niriSpalten(f){
+  const o={};NIRI_TXT.forEach(k=>{o[k]=niriStr(f[k]).trim();});
+  o.wohnsitz_oeffentlich=!!f.wohnsitz_oeffentlich;o.begleitung_aktiv=!!f.begleitung_aktiv;
+  o.sprachen_json=JSON.stringify(f.sprachen);o.regionen_json=JSON.stringify(f.regionen);
+  o.insider_tiefe_json=JSON.stringify(f.insider_tiefe);o.komfort_bandbreite_json=JSON.stringify(f.komfort);
+  o.profilfoto_urls_json=JSON.stringify(f.fotos);o.profilfoto_rechte_json=JSON.stringify(f.rechte);
+  return o;
+}
+// Nur geänderte Spalten senden: c lässt nicht gelieferte Felder unverändert.
+function niriDiff(alt,neu){const a=niriSpalten(alt),b=niriSpalten(neu),d={};Object.keys(b).forEach(k=>{if(a[k]!==b[k])d[k]=b[k];});return d;}
+const niriAnzeigename=f=>f.namensform==='vorname'?f.vorname.trim():f.namensform==='voller_name'?(f.vorname.trim()+' '+f.nachname.trim()).trim():f.namensform==='pseudonym'?f.pseudonym.trim():'';
+// Rechte je Foto über foto_id; Reihenfolge = Fotoreihenfolge. Neue Fotos ohne Angaben → Pflichthinweis.
+const niriRechteFuer=(fotos,rechte)=>fotos.map(u=>{const id=niriFotoId(u);return rechte.find(r=>r&&id&&r.foto_id===id)||{foto_id:id,urheber:'',nutzung_website_und_reiseprogramme:false,personen_erkennbar:null,hochgeladen_at:new Date().toISOString()};});
+// Sperrt das Speichern.
+function niriFehlerhaft(f){
+  const m=[];
+  if(!NIRI_MAIL_RE.test(f.email.trim())) m.push('E-Mail ist leer oder ungültig');
+  if(!f.namensform) m.push('Namensform wählen');
+  if(f.namensform==='pseudonym'&&!f.pseudonym.trim()) m.push('Pseudonym angeben');
+  if(f.slug.trim()&&!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug.trim())) m.push('Slug: nur a–z, 0–9 und Bindestrich');
+  NIRI_KANAELE.forEach(([k,l])=>{if(!niriUrlOk(f[k].trim())) m.push(l+': vollständige Adresse mit https:// angeben');});
+  return m;
+}
+// Sperrt nur das Veröffentlichen (Pflichtangaben Konzept Niri §4).
+function niriUnvollstaendig(f,profil){
+  const m=[];
+  if(!niriAnzeigename(f)) m.push('Anzeigename (aus Namensform)');
+  if(!f.leitsatz.trim()) m.push('Leitsatz');else if(f.leitsatz.trim().length>150) m.push('Leitsatz länger als 150 Zeichen');
+  if(!f.kurz_bio.trim()) m.push('Kurz-Bio');else if(f.kurz_bio.trim().length>500) m.push('Kurz-Bio länger als 500 Zeichen');
+  if(!f.kurztext_reise.trim()) m.push('Kurztext Reise');
+  if(!f.sprachen.length||f.sprachen.some(s=>!s.sprache||!s.niveau)) m.push('Sprachen mit Niveau');
+  if(!f.regionen.length) m.push('Regionen');else if(f.regionen.some(r=>!f.insider_tiefe[r])) m.push('Insider-Tiefe je Region');
+  if(!f.pre_curation) m.push('Planungsintensität');
+  if(!f.programm_dichte) m.push('Programmdichte');
+  if(!f.komfort.length) m.push('Komfort-Bandbreite');
+  if(!f.fotos.length) m.push('Mindestens ein Foto');
+  else if(niriRechteFuer(f.fotos,f.rechte).some(r=>!niriStr(r.urheber).trim()||r.nutzung_website_und_reiseprogramme!==true||typeof r.personen_erkennbar!=='boolean')) m.push('Fotorechte je Foto');
+  if(!Object.keys(niriObj(profil&&profil.offenlegung_json)).length&&!niriArr(profil&&profil.offenlegung_json).length) m.push('Offenlegung');
+  return m;
+}
+
+// ---------- Attrappe (Mock-Modus) — Antworten wie WF-NIRI v1.0.2 „Admin Plan“ ----------
+const niriMockDaten=()=>[
+  {whisperer_id:'WHISP-MOCK-1001',vorname:'Ida',nachname:'Beispiel',email:'ida@example.org',telefon:'+49 30 000000',status:'interessent',user_id:'',quelle:'formular',interessent_nachricht:'[Mock] Ich kenne Kreta gut.'},
+  {whisperer_id:'WHISP-MOCK-1002',vorname:'Jonas',nachname:'',email:'jonas@example.org',status:'niri_laeuft',user_id:'',quelle:'formular',niri:{fortschritt:{erledigt:6,gesamt:13},fehlend:[]}},
+  {whisperer_id:'WHISP-MOCK-1003',vorname:'Mara',nachname:'Muster',email:'mara@example.org',telefon:'',status:'profil_eingereicht',user_id:'',quelle:'formular',namensform:'vorname',pseudonym:'',anzeigename:'Mara',slug:'',
+    wohnsitz:'Hamburg',wohnsitz_oeffentlich:false,leitsatz:'[Mock] Kreta abseits der Küstenstraße.',kurz_bio:'[Mock] Ich reise seit vielen Jahren nach Kreta.',kurztext_reise:'[Mock] Mara kennt die Bergdörfer im Süden.',beruf:'Lehrerin',
+    sprachen_json:'[{"sprache":"Deutsch","niveau":"Muttersprache"},{"sprache":"Griechisch","niveau":null}]',regionen_json:'["kreta","italien"]',insider_tiefe_json:'{"kreta":2}',
+    pre_curation:3,programm_dichte:'',komfort_bandbreite_json:'["Solide"]',begleitung_aktiv:false,kanal_instagram:'https://instagram.com/beispiel',kanal_website:'',kanal_linkedin:'',kanal_sonstige:'',
+    profilfoto_urls_json:'["https://drive.google.com/file/d/MOCKFOTO1/view","https://drive.google.com/file/d/MOCKFOTO2/view"]',
+    profilfoto_rechte_json:'[{"foto_id":"MOCKFOTO1","urheber":"Mara Muster","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":false,"hochgeladen_at":"2026-12-20T18:00:00.000Z"},{"foto_id":"MOCKFOTO2","urheber":"T. Test","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":true,"hochgeladen_at":"2026-12-20T18:05:00.000Z"}]',
+    reiseerfahrung_json:'{"mock":"Aufbau noch nicht geprüft"}',offenlegung_json:'{"mock":"Aufbau noch nicht geprüft"}',niri:{fortschritt:{erledigt:13,gesamt:13},fehlend:['sprachen_json']}},
+  {whisperer_id:'WHISP-MOCK-1004',vorname:'Vera',nachname:'Vorlage',email:'vera@example.org',status:'veroeffentlicht',user_id:'user_098',namensform:'voller_name',anzeigename:'Vera Vorlage',slug:'vera-vorlage',leitsatz:'[Mock] Leitsatz',kurz_bio:'[Mock] Bio',kurztext_reise:'[Mock] Kurztext',
+    sprachen_json:'[{"sprache":"Deutsch","niveau":"Muttersprache"}]',regionen_json:'["italien"]',insider_tiefe_json:'{"italien":4}',pre_curation:'2',programm_dichte:'3',komfort_bandbreite_json:'["Komfortabel"]',
+    profilfoto_urls_json:'["https://drive.google.com/thumbnail?id=MOCKFOTO3&sz=w1200"]',profilfoto_rechte_json:'[{"foto_id":"MOCKFOTO3","urheber":"V. Vorlage","nutzung_website_und_reiseprogramme":true,"personen_erkennbar":false}]',offenlegung_json:'{"mock":"x"}'},
+  {whisperer_id:'WHISP-20261220193933',vorname:'Testa',nachname:'Niritest',email:'testa@example.org',status:'entwurf',user_id:'',namensform:'vorname',anzeigename:'Testa'},
+  {whisperer_id:'WHISP-MOCK-1005',vorname:'Zoe',nachname:'Zurück',email:'zoe@example.org',status:'zurueckgezogen',user_id:''}
+];
+const NIRI_MOCK_FEHLER={
+  user_id_fehlt:[403,'user_id_fehlt',''],nicht_berechtigt:[403,'nicht_berechtigt','Nur Admin.'],pflichtfeld_fehlt:[400,'pflichtfeld_fehlt','email'],
+  whisperer_unbekannt:[404,'whisperer_unbekannt','WHISP-MOCK'],status_unzulaessig:[409,'status_unzulaessig','Status entwurf: Niri-Link nur bei interessent oder niri_laeuft.'],
+  feld_ungueltig:[400,'feld_ungueltig','slug: a-z, 0-9, Bindestrich'],sheets_nicht_erreichbar:[503,'sheets_nicht_erreichbar','Bitte in einigen Minuten erneut versuchen.'],
+  technischer_fehler:[500,'technischer_fehler','Bitte versuche es in einigen Minuten erneut.'],leer:[200,'',''],netz:[0,'','']
+};
+function niriMockAntwort(P,pfad,b){
+  const F=(s,fehler,hinweis,extra)=>({status:s,data:{ok:false,fehler,hinweis:hinweis||'',...(extra||{})}});
+  const O=d=>({status:200,data:{ok:true,...d}});
+  if(pfad==='profil_liste') return O({profile:P.map(p=>({whisperer_id:p.whisperer_id,vorname:p.vorname,nachname:p.nachname,email:p.email,status:p.status,user_id:p.user_id||''}))});
+  if(pfad==='whisperer-anlegen'){
+    const email=niriStr(b.email).trim().toLowerCase();
+    if(!NIRI_MAIL_RE.test(email)) return F(400,'pflichtfeld_fehlt','email');
+    const dub=P.find(p=>niriStr(p.email).toLowerCase()===email);
+    if(dub) return F(409,'email_vorhanden','Zu dieser E-Mail gibt es schon eine Zeile.',{whisperer_id:dub.whisperer_id});
+    const id='WHISP-MOCK-'+Date.now();P.push({whisperer_id:id,status:'interessent',user_id:'',quelle:'formular',vorname:b.vorname||'',nachname:b.nachname||'',email,telefon:b.telefon||'',interessent_nachricht:b.interessent_nachricht||''});
+    return O({whisperer_id:id});
+  }
+  if(pfad==='profil-veroeffentlichen') return F(501,'nicht_umgesetzt','Profilseiten folgen mit Aufgabe 18 (WF-WHISP-SYNC).');
+  if(!niriStr(b.whisperer_id)) return F(400,'pflichtfeld_fehlt','whisperer_id');
+  const r=P.find(p=>p.whisperer_id===b.whisperer_id);
+  if(!r) return F(404,'whisperer_unbekannt',b.whisperer_id);
+  if(pfad==='whisperer-profil-laden') return O({profil:JSON.parse(JSON.stringify(r))});
+  if(pfad==='niri-link'){
+    if(!['interessent','niri_laeuft'].includes(r.status)) return F(409,'status_unzulaessig','Status '+r.status+': Niri-Link nur bei interessent oder niri_laeuft.');
+    return O({url:'https://whisperedways.com/profil-gespraech/?t=MOCK-'+Math.random().toString(36).slice(2,10)});
+  }
+  if(pfad==='whisperer-profil-speichern'){
+    if(r.status==='zurueckgezogen') return F(409,'status_unzulaessig','Profil ist zurückgezogen.');
+    Object.assign(r,b.felder||{});r.anzeigename=niriAnzeigename(niriForm(r));
+    r.status=r.status==='veroeffentlicht'?'veroeffentlicht':'entwurf';
+    return O({whisperer_id:r.whisperer_id,status:r.status,anzeigename:r.anzeigename});
+  }
+  return F(500,'technischer_fehler','Route ohne Plan');
+}
+
+function NiriStatus({status}){
+  const s=NIRI_STATUS[status];
+  return <span data-niri-status={status} title={s?undefined:'Statuswert außerhalb des Kontrakts Niri §1'} style={{fontSize:11,fontWeight:700,padding:'2px 8px',borderRadius:10,whiteSpace:'nowrap',background:s?s.bg:'#EEE',color:s?s.fg:'#777'}}>{s?s.label:(status||'ohne Status')}</span>;
+}
+// Regler, der einen fehlenden Wert als fehlend zeigt. Übernahme des Mittelwerts nur auf Klick.
+function NiriRegler({labels,value,onChange}){
+  const n=Number(value);const da=n>=1&&n<=5;
+  return <div><Slider labels={labels} value={da?n:3} onChange={onChange}/>{!da&&<div style={{fontSize:12,color:'#A8432A',marginTop:2}}>Nicht angegeben. Regler bewegen oder <button type="button" onClick={()=>onChange(3)} style={{fontSize:12,cursor:'pointer',border:'1px solid #D0D0D0',background:'var(--white)',borderRadius:4,padding:'1px 8px'}}>„{labels[2]}“ übernehmen</button></div>}</div>;
+}
+function NiriZaehler({text,max}){const n=niriStr(text).trim().length;return <div style={{fontSize:11,textAlign:'right',color:n>max?'var(--red)':'#888'}}>{n} / {max}</div>;}
+
+// Vorschau aus dem Formularstand. Nie enthalten: whisperer_id, E-Mail, Telefon, Nachricht, Status, Begleitung, nicht freigegebener Wohnort.
+function NiriVorschau({form,regionLabel,onClose}){
+  const zeile=(l,v)=>v?<div style={{marginBottom:8}}><div style={{fontSize:11,color:'var(--sage-dark)',fontWeight:700}}>{l}</div><div style={{fontSize:14,lineHeight:1.5,whiteSpace:'pre-wrap'}}>{v}</div></div>:null;
+  const kan=NIRI_KANAELE.filter(([k])=>form[k].trim()&&niriUrlOk(form[k].trim()));
+  return <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+    <div role="dialog" aria-label="Vorschau Profilseite" data-niri="vorschau" onClick={e=>e.stopPropagation()} style={{background:'var(--white)',borderRadius:12,maxWidth:680,width:'100%',maxHeight:'92vh',overflowY:'auto'}}>
+      <div style={{padding:'12px 20px',borderBottom:'2px solid var(--sage-light)',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
+        <span style={{fontSize:12,color:'#777'}}>Inhaltliche Vorschau des aktuellen Formularstands. Das Layout der Profilseite entsteht mit Aufgabe 18.</span>
+        <button type="button" onClick={onClose} style={{background:'transparent',border:'1px solid #D0D0D0',borderRadius:6,padding:'6px 12px',fontSize:13,cursor:'pointer',color:'#666'}}>Schließen</button>
+      </div>
+      <div style={{padding:20}}>
+        <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:26,color:'var(--sage-dark)',fontWeight:700}}>{niriAnzeigename(form)||'(kein Anzeigename)'}</div>
+        {form.leitsatz.trim()&&<div style={{fontSize:16,color:'var(--anthrazit)',margin:'4px 0 14px'}}>{form.leitsatz}</div>}
+        {form.fotos.length>0&&<div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>{form.fotos.map((u,i)=><img key={i} src={toEmbedUrl(u)} alt={'Foto '+(i+1)} style={{width:i===0?200:120,height:i===0?200:120,objectFit:'cover',borderRadius:8,background:'#EEE'}}/>)}</div>}
+        {zeile('Über mich',form.kurz_bio)}
+        {zeile('Kurztext für Reiseseite und PDF',form.kurztext_reise)}
+        {zeile('Beruf',form.beruf)}
+        {form.wohnsitz_oeffentlich&&zeile('Lebt in',form.wohnsitz)}
+        {zeile('Sprachen',form.sprachen.filter(s=>s.sprache).map(s=>s.sprache+(s.niveau?' ('+s.niveau+')':'')).join(', '))}
+        {zeile('Regionen',form.regionen.map(r=>regionLabel(r)+(form.insider_tiefe[r]?' ('+(NIRI_TIEFE[Number(form.insider_tiefe[r])-1]||form.insider_tiefe[r])+')':'')).join(', '))}
+        {kan.length>0&&zeile('Kanäle',kan.map(([k,l])=>l+': '+form[k].trim()).join('\n'))}
+        <div style={{fontSize:12,color:'#888',marginTop:12}}>Reiseerfahrung und Offenlegung fehlen in dieser Vorschau.</div>
+      </div>
+    </div>
+  </div>;
+}
+
+function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionenOpts,uploadFn}){
+  const[mock,setMock]=useState(()=>ls('niriMock','0')==='1');
+  const mockDaten=useRef(null);if(!mockDaten.current)mockDaten.current=niriMockDaten();
+  const[mockFehler,setMockFehler]=useState('');
+  const[liste,setListe]=useState(null);           // null = noch nicht geladen
+  const[suche,setSuche]=useState('');
+  const[statusFilter,setStatusFilter]=useState('');
+  const[wahl,setWahl]=useState('');
+  const[profil,setProfil]=useState(null);         // geladene Zeile (Antwort c)
+  const[orig,setOrig]=useState(null);
+  const[form,setForm]=useState(null);
+  const[neu,setNeu]=useState(null);               // Formular „Whisperer anlegen“
+  const[dublette,setDublette]=useState('');
+  const[link,setLink]=useState(null);             // {wid,url} — nur im Speicher, wird nirgends abgelegt
+  const[kopiert,setKopiert]=useState('');
+  const[frage,setFrage]=useState(null);           // {text,ja,tun}
+  const[busy,setBusy]=useState('');
+  const[msg,setMsg]=useState(null);
+  const[vorschau,setVorschau]=useState(false);
+  const lauf=useRef(0);                           // verwirft Antworten einer früheren Auswahl
+  const diff=useMemo(()=>orig&&form?niriDiff(orig,form):{},[orig,form]);
+  const geaendert=Object.keys(diff).length>0;
+  const zeile=(liste||[]).find(p=>p.whisperer_id===wahl)||null;
+  const status=zeile?zeile.status:'';
+
+  useEffect(()=>{
+    if(!geaendert) return;
+    const h=e=>{e.preventDefault();e.returnValue='';};
+    window.addEventListener('beforeunload',h);return()=>window.removeEventListener('beforeunload',h);
+  },[geaendert]);
+
+  const ruf=async(pfad,body)=>{
+    let st=0,data=null,txt='';
+    if(mock){
+      await new Promise(z=>setTimeout(z,150));
+      if(mockFehler){
+        const[s,c,h]=NIRI_MOCK_FEHLER[mockFehler];setMockFehler('');
+        if(mockFehler==='netz'){const e=new Error('Verbindung abgebrochen. Ob die Aktion ausgeführt wurde, ist unklar — Liste neu laden.');e.code='';throw e;}
+        st=s;data=c?{ok:false,fehler:c,hinweis:h}:null;
+      }else{const r=niriMockAntwort(mockDaten.current,pfad,body||{});st=r.status;data=r.data;}
+    }else{
+      const headers={'Content-Type':'application/json'};if(headerName&&headerValue)headers[headerName]=headerValue;
+      const istListe=pfad==='profil_liste';
+      const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),NIRI_TIMEOUT);
+      try{
+        const res=await fetch(niriBaseFrom(apiBase)+(istListe?'/ww-interview':'/'+pfad),{method:'POST',headers,signal:ctl.signal,body:JSON.stringify({user_id:userId,...(istListe?{action:'profil_liste'}:{}),...(body||{})})});
+        st=res.status;txt=await res.text();
+      }catch(e){throw new Error((e.name==='AbortError'?'Zeitlimit '+NIRI_TIMEOUT/1000+' s erreicht':'Verbindung abgebrochen')+'. Ob die Aktion ausgeführt wurde, ist unklar — Liste neu laden.');}
+      finally{clearTimeout(t);}
+      try{data=JSON.parse(txt);}catch{data=null;}
+    }
+    if(data&&typeof data==='object'&&data.ok===true) return data;
+    const code=(data&&(data.fehler||data.error))||'';
+    const hinweis=(data&&data.hinweis)||'';
+    const e=new Error((code?(NIRI_FEHLER[code]||'Fehler'):'Antwort ohne ok-Feld (als Fehler gewertet).')+(hinweis&&!(NIRI_FEHLER[code]||'').includes(hinweis)?' '+hinweis:'')+' (HTTP '+st+(code?', '+code:'')+')');
+    e.code=code;e.data=data;throw e;
+  };
+  const fehler=e=>setMsg({kind:'err',text:e.message});
+  const ladeListe=async()=>{
+    setBusy('liste');
+    try{const r=await ruf('profil_liste');setListe(Array.isArray(r.profile)?r.profile:[]);return true;}
+    catch(e){setListe(l=>l||[]);fehler(e);return false;}finally{setBusy('');}
+  };
+  const erst=useRef(false);
+  useEffect(()=>{if(sichtbar&&!erst.current&&(mock||headerValue)){erst.current=true;ladeListe();}},[sichtbar,headerValue]);
+
+  const leeren=()=>{lauf.current++;setProfil(null);setOrig(null);setForm(null);setLink(null);setKopiert('');setVorschau(false);};
+  const oeffne=async(wid)=>{
+    leeren();setWahl(wid);setNeu(null);setDublette('');setMsg(null);setFrage(null);
+    if(!mock&&!NIRI_PROFIL_LADEN_LIVE) return;
+    const nr=lauf.current;setBusy('laden');
+    try{
+      const r=await ruf('whisperer-profil-laden',{whisperer_id:wid});
+      if(nr!==lauf.current) return;
+      if(!r.profil||r.profil.whisperer_id!==wid) throw new Error('Antwort ohne passendes Profil — Formular bleibt gesperrt.');
+      const f=niriForm(r.profil);setProfil(r.profil);setOrig(f);setForm(f);
+    }catch(e){if(nr===lauf.current)fehler(e);}finally{setBusy('');}
+  };
+  const mitRueckfrage=tun=>geaendert?setFrage({text:'Ungespeicherte Änderungen an '+wahl+' verwerfen?',ja:'Verwerfen',tun}):tun();
+  const umschaltenMock=an=>mitRueckfrage(()=>{leeren();setWahl('');setListe(null);setNeu(null);setDublette('');setMsg(null);setFrage(null);setMockFehler('');lsSet('niriMock',an?'1':'0');setMock(an);});
+  const mockAlt=useRef(mock);
+  useEffect(()=>{if(mockAlt.current!==mock){mockAlt.current=mock;ladeListe();}},[mock]);
+
+  const anlegen=async()=>{
+    setBusy('anlegen');setMsg(null);setDublette('');
+    try{
+      const b={};Object.keys(neu).forEach(k=>{if(neu[k].trim())b[k]=neu[k].trim();});
+      const r=await ruf('whisperer-anlegen',b);
+      if(!r.whisperer_id) throw new Error('Antwort ohne whisperer_id — Liste neu laden und prüfen, ob die Zeile angelegt wurde.');
+      const wid=r.whisperer_id;
+      // Zeile sofort zeigen; ein zweites Lesen des ganzen Tabs entfällt (Lesekontingent, Übergabe c §8).
+      setListe(l=>[{whisperer_id:wid,vorname:b.vorname||'',nachname:b.nachname||'',email:(b.email||'').toLowerCase(),status:'interessent',user_id:''},...(l||[])]);
+      setBusy('');await oeffne(wid);setMsg({kind:'ok',text:'Whisperer angelegt: '+wid+'. Nächster Schritt: Niri-Link erzeugen.'});
+    }catch(e){
+      if(e.code==='email_vorhanden'&&e.data&&e.data.whisperer_id) setDublette(e.data.whisperer_id);
+      fehler(e);
+    }finally{setBusy('');}
+  };
+  const springe=async(wid)=>{
+    let da=(liste||[]).some(p=>p.whisperer_id===wid);
+    if(!da) da=await ladeListe();
+    setSuche('');setStatusFilter('');if(da)await oeffne(wid);
+  };
+  const erzeugeLink=async()=>{
+    setFrage(null);setBusy('link');setMsg(null);setKopiert('');const wid=wahl;
+    try{const r=await ruf('niri-link',{whisperer_id:wid});if(!r.url)throw new Error('Antwort ohne url — Link erneut erzeugen.');setLink({wid,url:r.url});}
+    catch(e){fehler(e);}finally{setBusy('');}
+  };
+  const kopiere=async()=>{
+    try{await navigator.clipboard.writeText(link.url);setKopiert('ok');}
+    catch{setKopiert('fehler');}
+  };
+  const speichern=async()=>{
+    setBusy('speichern');setMsg(null);const wid=wahl,stand=form;
+    try{
+      const r=await ruf('whisperer-profil-speichern',{whisperer_id:wid,felder:diff});
+      const sp=niriSpalten(stand);
+      setOrig(stand);setProfil(p=>({...p,...sp,status:r.status||p.status,anzeigename:r.anzeigename||''}));
+      setListe(l=>(l||[]).map(p=>p.whisperer_id===wid?{...p,vorname:sp.vorname,nachname:sp.nachname,email:sp.email,status:r.status||p.status}:p));
+      setMsg({kind:'ok',text:'Gespeichert. Status: '+((NIRI_STATUS[r.status]||{}).label||r.status||'—')+', Anzeigename: '+(r.anzeigename||'—')+'.'});
+    }catch(e){fehler(e);}finally{setBusy('');}
+  };
+  const veroeffentlichen=async()=>{
+    setFrage(null);setBusy('pub');setMsg(null);const wid=wahl;
+    try{
+      const r=await ruf('profil-veroeffentlichen',{whisperer_id:wid});
+      setListe(l=>(l||[]).map(p=>p.whisperer_id===wid?{...p,status:'veroeffentlicht'}:p));
+      setMsg({kind:'ok',text:'Profil veröffentlicht.',url:r.url||''});
+    }catch(e){if(e.code==='nicht_umgesetzt')setMsg({kind:'warn',text:e.message});else fehler(e);}finally{setBusy('');}
+  };
+
+  if(!sichtbar) return null;
+  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
+  const beschaeftigt=!!busy;
+  const regionLabel=c=>{const o=(regionenOpts||[]).find(r=>(r.value||r)===c);return o?(o.label||o):c;};
+  const knopf=(label,onClick,aus,art,titel)=><button type="button" onClick={onClick} disabled={aus} title={titel||undefined} style={{padding:'8px 16px',borderRadius:8,fontSize:13,fontWeight:600,fontFamily:'inherit',cursor:aus?'not-allowed':'pointer',opacity:aus?0.5:1,border:'2px solid '+(art==='coral'?'var(--coral)':'var(--sage)'),background:art==='voll'?'var(--sage)':'var(--white)',color:art==='voll'?'var(--white)':art==='coral'?'var(--coral)':'var(--sage-dark)'}}>{label}</button>;
+  const kasten={border:'1px solid #E0D9CF',borderRadius:8,padding:'14px 16px',background:'var(--white)',marginBottom:16};
+  const q=suche.trim().toLowerCase();
+  const treffer=(liste||[]).filter(p=>(!statusFilter||p.status===statusFilter)&&(!q||[p.vorname,p.nachname,p.email,p.whisperer_id].join(' ').toLowerCase().includes(q)));
+  const linkGrund=['interessent','niri_laeuft'].includes(status)?'':'Niri-Link nur bei „Interessent“ oder „Niri läuft“.';
+  // e-D301: Status → entwurf nur aus profil_eingereicht/entwurf. WF-NIRI v1.0.2 setzt ihn auch aus interessent/niri_laeuft
+  // und beendet damit das Niri-Gespräch — deshalb hier gesperrt.
+  const speicherGrund=['interessent','niri_laeuft'].includes(status)?'Speichern gesperrt, solange das Niri-Gespräch aussteht oder läuft: Es würde den Status auf „Entwurf“ setzen und das Gespräch beenden.':status==='zurueckgezogen'?'Profil ist zurückgezogen.':'';
+  const blocker=form?niriFehlerhaft(form):[];
+  const fehlt=form?niriUnvollstaendig(form,profil):[];
+  const pubGrund=NIRI_NIE_VEROEFFENTLICHEN.includes(wahl)?'Testzeile — wird nie veröffentlicht.':!['entwurf','veroeffentlicht'].includes(status)?'Erst nach Prüfung und Speichern (Status „Entwurf“).':geaendert?'Erst speichern.':(blocker.length||fehlt.length)?'Pflichtangaben fehlen.':'';
+  const rechte=form?niriRechteFuer(form.fotos,form.rechte):[];
+  const setRecht=(i,k,v)=>set('rechte',rechte.map((r,j)=>j===i?{...r,[k]:v}:r));
+  const setRegionen=regs=>setForm(f=>{const t={...f.insider_tiefe};Object.keys(t).forEach(k=>{if(!regs.includes(k))delete t[k];});regs.forEach(r=>{if(!f.regionen.includes(r)&&!t[r])t[r]=3;});return {...f,regionen:regs,insider_tiefe:t};}); // L-WW-140: Startwert wird gespeichert
+  const fremdeRegionen=form?form.regionen.filter(r=>!(regionenOpts||[]).some(o=>(o.value||o)===r)):[];
+  const mf=msg&&({ok:{bg:'#E8F5E9',b:'var(--green)',fg:'#2E7D32'},warn:{bg:'var(--yellow)',b:'#E6D9A8',fg:'#7A5A00'},err:{bg:'#FFEBEE',b:'var(--red)',fg:'#B71C1C'}})[msg.kind];
+  const niri=(profil&&profil.niri)||null;
+  const reihe={display:'flex',flexWrap:'wrap',gap:16};
+  const setSpr=(i,k,v)=>set('sprachen',form.sprachen.map((s,j)=>j===i?{...s,[k]:v}:s));
+  const mitWert=(opts,v)=>v&&!opts.includes(v)?[v,...opts]:opts;
+
+  return <div data-niri="verwaltung">
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:12}}>
+      <div style={{fontSize:13,color:'#666'}}>Interessenten anlegen, zum Niri-Gespräch einladen, eingereichte Profile prüfen.</div>
+      <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+        <label style={{fontSize:12,display:'inline-flex',alignItems:'center',gap:6,padding:'2px 8px',borderRadius:4,background:mock?'var(--yellow)':'transparent',color:mock?'#7A5A00':'#777'}}><input type="checkbox" checked={mock} disabled={beschaeftigt} onChange={e=>umschaltenMock(e.target.checked)}/> Mock-Modus (Testdaten)</label>
+        {mock&&<select aria-label="Mock-Fehler" value={mockFehler} onChange={e=>setMockFehler(e.target.value)} style={{...iStyle,width:'auto',fontSize:12,background:'var(--yellow)'}}><option value="">nächster Aufruf: normal</option>{Object.keys(NIRI_MOCK_FEHLER).map(k=><option key={k} value={k}>{k==='leer'?'leere Antwort (200)':k==='netz'?'Verbindungsabbruch':NIRI_MOCK_FEHLER[k][0]+' '+k}</option>)}</select>}
+      </div>
+    </div>
+
+    <div style={kasten}>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
+        <input aria-label="Whisperer suchen" style={{...iStyle,flex:'1 1 200px',width:'auto'}} placeholder="Name, E-Mail oder ID" value={suche} onChange={e=>setSuche(e.target.value)}/>
+        <select aria-label="Status filtern" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} style={{...iStyle,width:'auto'}}><option value="">Alle Status</option>{Object.keys(NIRI_STATUS).map(k=><option key={k} value={k}>{NIRI_STATUS[k].label}</option>)}</select>
+        {knopf(busy==='liste'?'Lädt …':'Neu laden',ladeListe,beschaeftigt)}
+        {knopf('Whisperer anlegen',()=>mitRueckfrage(()=>{leeren();setWahl('');setFrage(null);setMsg(null);setDublette('');setNeu({vorname:'',nachname:'',email:'',telefon:'',interessent_nachricht:''});}),beschaeftigt,'voll')}
+      </div>
+      <div style={{border:'1px solid #E0E0E0',borderRadius:6,maxHeight:260,overflowY:'auto'}}>
+        {liste===null&&<div style={{padding:10,fontSize:13,color:'#888'}}>{busy==='liste'?'Profile werden geladen …':'Noch nicht geladen.'}</div>}
+        {liste!==null&&treffer.length===0&&<div style={{padding:10,fontSize:13,color:'#888'}}>Kein Profil gefunden.</div>}
+        {treffer.map(p=>{const on=p.whisperer_id===wahl;return <button type="button" key={p.whisperer_id} data-wid={p.whisperer_id} disabled={beschaeftigt} aria-pressed={on} onClick={()=>{if(!on)mitRueckfrage(()=>oeffne(p.whisperer_id));}} style={{display:'flex',width:'100%',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',padding:'8px 10px',border:'none',borderBottom:'1px solid #F0F0F0',background:on?'var(--beige)':'var(--white)',fontFamily:'inherit',fontSize:13,textAlign:'left',color:'var(--anthrazit)',cursor:beschaeftigt?'wait':'pointer'}}>
+          <span><strong>{[p.vorname,p.nachname].filter(Boolean).join(' ')||'(ohne Namen)'}</strong> <span style={{color:'#777'}}>{p.email||'(keine E-Mail)'}</span></span>
+          <span style={{display:'inline-flex',alignItems:'center',gap:8}}><span style={{fontSize:11,color:'#888'}}>{p.whisperer_id}{p.user_id?' · '+p.user_id:''}</span><NiriStatus status={p.status}/></span>
+        </button>;})}
+      </div>
+    </div>
+
+    {frage&&<div role="alertdialog" style={{...kasten,borderColor:'var(--coral)',background:'#FFF7F3'}}>
+      <div style={{fontSize:13,marginBottom:10}}>{frage.text}</div>
+      <div style={{display:'flex',gap:8}}>{knopf(frage.ja,()=>{const t=frage.tun;setFrage(null);t();},beschaeftigt,'coral')}{knopf('Abbrechen',()=>setFrage(null),beschaeftigt)}</div>
+    </div>}
+    {msg&&<div role="status" data-niri-msg={msg.kind} style={{marginBottom:16,padding:'10px 14px',borderRadius:6,fontSize:13,background:mf.bg,border:'1px solid '+mf.b,color:mf.fg}}>{msg.text}{msg.url&&niriUrlOk(msg.url)&&<> <a href={msg.url} target="_blank" rel="noopener noreferrer">Seite öffnen</a></>}
+      {dublette&&<div style={{marginTop:8}}>{knopf('Vorhandenes Profil öffnen ('+dublette+')',()=>springe(dublette),beschaeftigt)}</div>}
+    </div>}
+
+    {neu&&<div style={kasten} data-niri="anlegen">
+      <div style={{fontWeight:700,fontSize:15,marginBottom:10}}>Whisperer anlegen</div>
+      <div className="field-row" style={reihe}>
+        <Field label="Vorname" badge="OPTIONAL" half><TI name="niri-vorname" autoComplete="off" value={neu.vorname} onChange={v=>setNeu(n=>({...n,vorname:v}))}/></Field>
+        <Field label="Nachname" badge="OPTIONAL" half><TI name="niri-nachname" autoComplete="off" value={neu.nachname} onChange={v=>setNeu(n=>({...n,nachname:v}))}/></Field>
+        <Field label="E-Mail" badge="PFLICHT" half><TI name="niri-email" autoComplete="off" placeholder="name@beispiel.de" value={neu.email} onChange={v=>{setDublette('');setNeu(n=>({...n,email:v}));}}/></Field>
+        <Field label="Telefon" badge="OPTIONAL" half><TI name="niri-telefon" autoComplete="off" value={neu.telefon} onChange={v=>setNeu(n=>({...n,telefon:v}))}/></Field>
+        <Field label="Nachricht aus dem Formular" badge="OPTIONAL" hint="Niri kennt diesen Text im Gespräch."><TA rows={3} value={neu.interessent_nachricht} onChange={v=>setNeu(n=>({...n,interessent_nachricht:v}))}/></Field>
+      </div>
+      <div style={{display:'flex',gap:8}}>{knopf(busy==='anlegen'?'Wird angelegt …':'Anlegen',anlegen,beschaeftigt||!NIRI_MAIL_RE.test(neu.email.trim()),'voll',NIRI_MAIL_RE.test(neu.email.trim())?'':'Gültige E-Mail angeben')}{knopf('Abbrechen',()=>{setNeu(null);setDublette('');setMsg(null);},beschaeftigt)}</div>
+    </div>}
+
+    {zeile&&<div style={kasten} data-niri="kopf">
+      <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+        <div><span style={{fontWeight:700,fontSize:16}}>{[zeile.vorname,zeile.nachname].filter(Boolean).join(' ')||'(ohne Namen)'}</span> <span style={{fontSize:12,color:'#888'}}>{zeile.whisperer_id}</span></div>
+        <NiriStatus status={status}/>
+      </div>
+      {niri&&niri.fortschritt&&<div style={{fontSize:12,color:'#666',marginTop:6}}>Niri-Gespräch: {niri.fortschritt.erledigt} von {niri.fortschritt.gesamt} Themen{Array.isArray(niri.fehlend)&&niri.fehlend.length>0?' · bei der Einreichung fehlend: '+niri.fehlend.join(', '):''}</div>}
+      {profil&&profil.interessent_nachricht&&<div style={{fontSize:13,color:'#555',marginTop:6,whiteSpace:'pre-wrap'}}>Nachricht: {profil.interessent_nachricht}</div>}
+      <div style={{marginTop:12,display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+        {knopf(busy==='link'?'Wird erzeugt …':'Niri-Link erzeugen',()=>status==='niri_laeuft'?setFrage({text:'Das Niri-Gespräch läuft. Ein neuer Link macht den bisherigen ungültig; der Gesprächsstand bleibt erhalten. Neuen Link erzeugen?',ja:'Neuen Link erzeugen',tun:erzeugeLink}):erzeugeLink(),beschaeftigt||!!linkGrund,'coral',linkGrund)}
+        <span style={{fontSize:12,color:'#777'}}>{linkGrund||'Ein neuer Link ersetzt den alten. Der bisherige Link funktioniert danach nicht mehr.'}</span>
+      </div>
+      {link&&link.wid===wahl&&<div style={{marginTop:10,padding:'10px 12px',background:'var(--beige)',borderRadius:6}}>
+        <div style={{fontSize:12,marginBottom:6}}>Jetzt kopieren und ins Anschreiben einfügen. Der Link wird nicht gespeichert und nach dem Verlassen nicht mehr angezeigt.</div>
+        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Niri-Link" readOnly value={link.url} onFocus={e=>e.target.select()} style={{...iStyle,flex:'1 1 260px',width:'auto',fontFamily:'monospace',fontSize:12}}/>{knopf(kopiert==='ok'?'Kopiert':'Link kopieren',kopiere,false,'voll')}</div>
+        {kopiert==='fehler'&&<div style={{fontSize:12,color:'var(--red)',marginTop:4}}>Kopieren nicht möglich. Link im Feld markieren und von Hand kopieren.</div>}
+      </div>}
+      {!form&&busy==='laden'&&<div style={{fontSize:13,color:'#888',marginTop:10}}>Profil wird geladen …</div>}
+      {!form&&!mock&&!NIRI_PROFIL_LADEN_LIVE&&<div data-niri="gesperrt" style={{fontSize:13,marginTop:12,padding:'10px 12px',background:'var(--yellow)',borderRadius:6,color:'#7A5A00'}}>Das Profilformular ist noch gesperrt: Der Endpunkt zum Laden (whisperer-profil-laden) fehlt. Ohne geladene Angaben könnte Speichern vorhandene Werte überschreiben.</div>}
+    </div>}
+
+    {zeile&&form&&<div data-niri="formular">
+      {speicherGrund&&<div style={{...kasten,background:'var(--yellow)',color:'#7A5A00',fontSize:13}}>{speicherGrund}</div>}
+      <fieldset disabled={!!speicherGrund||beschaeftigt} style={{border:'none',padding:0,margin:0,minWidth:0}}>
+        <Section title="Name und Kontakt" icon="📋">
+          <div className="field-row" style={reihe}>
+            <Field label="Vorname" half><TI value={form.vorname} onChange={v=>set('vorname',v)}/></Field>
+            <Field label="Nachname" half><TI value={form.nachname} onChange={v=>set('nachname',v)}/></Field>
+            <Field label="E-Mail" badge="PFLICHT" half hint="Nicht öffentlich"><TI value={form.email} onChange={v=>set('email',v)}/></Field>
+            <Field label="Telefon" badge="OPTIONAL" half hint="Nicht öffentlich"><TI value={form.telefon} onChange={v=>set('telefon',v)}/></Field>
+            <Field label="Namensform" badge="PFLICHT" half><Sel options={[{value:'vorname',label:'Nur Vorname'},{value:'voller_name',label:'Vor- und Nachname'},{value:'pseudonym',label:'Pseudonym'}]} value={form.namensform} onChange={v=>set('namensform',v)}/></Field>
+            {form.namensform==='pseudonym'&&<Field label="Pseudonym" badge="PFLICHT" half><TI value={form.pseudonym} onChange={v=>set('pseudonym',v)}/></Field>}
+          </div>
+          <div style={{fontSize:13,marginBottom:12}}>Öffentlicher Anzeigename: <strong>{niriAnzeigename(form)||'—'}</strong></div>
+          <Field label="Slug (Adresse der Profilseite)" hint={status==='veroeffentlicht'?'Nach der Veröffentlichung fest.':'/whisperer/<slug>/ — nach der Veröffentlichung nicht mehr änderbar.'}>
+            <div style={{display:'flex',gap:8}}><input aria-label="Slug" style={iStyle} value={form.slug} disabled={status==='veroeffentlicht'} onChange={e=>set('slug',e.target.value)}/>{status!=='veroeffentlicht'&&knopf('Vorschlagen',()=>set('slug',niriSlug(niriAnzeigename(form))),!niriAnzeigename(form))}</div>
+          </Field>
+          <div className="field-row" style={reihe}>
+            <Field label="Lebt in" badge="OPTIONAL" half><TI value={form.wohnsitz} onChange={v=>set('wohnsitz',v)}/></Field>
+            <Field label="Wohnort öffentlich zeigen?" half><Radio name="niri-wohn" options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={form.wohnsitz_oeffentlich?'ja':'nein'} onChange={v=>set('wohnsitz_oeffentlich',v==='ja')}/></Field>
+          </div>
+        </Section>
+        <Section title="Öffentliches Profil" icon="🌍">
+          <Field label="Leitsatz" badge="PFLICHT" hint="An Reisende gerichtet"><TI value={form.leitsatz} onChange={v=>set('leitsatz',v)}/><NiriZaehler text={form.leitsatz} max={150}/></Field>
+          <Field label="Kurz-Bio" badge="PFLICHT" hint="Ich-Form"><TA rows={6} value={form.kurz_bio} onChange={v=>set('kurz_bio',v)}/><NiriZaehler text={form.kurz_bio} max={500}/></Field>
+          <Field label="Kurztext Reise" badge="PFLICHT" hint="1–2 Sätze für Reiseseite und PDF, dritte Person mit Anzeigename"><TA rows={3} value={form.kurztext_reise} onChange={v=>set('kurztext_reise',v)}/></Field>
+          <Field label="Beruf" badge="OPTIONAL"><TI value={form.beruf} onChange={v=>set('beruf',v)}/></Field>
+          <Field label="Sprachen und Niveau" badge="PFLICHT">
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{form.sprachen.map((s,i)=><div key={i} style={{display:'flex',gap:4,alignItems:'center'}}>
+              <select aria-label={'Sprache '+(i+1)} style={{...iStyle,width:'auto'}} value={s.sprache} onChange={e=>setSpr(i,'sprache',e.target.value)}><option value="">Sprache wählen</option>{mitWert(NIRI_SPRACHEN,s.sprache).map(x=><option key={x}>{x}</option>)}</select>
+              <select aria-label={'Niveau '+(i+1)} style={{...iStyle,width:'auto',borderColor:s.niveau?'#D0D0D0':'var(--coral)'}} value={s.niveau} onChange={e=>setSpr(i,'niveau',e.target.value)}><option value="">Niveau fehlt</option>{mitWert(NIRI_NIVEAUS,s.niveau).map(x=><option key={x}>{x}</option>)}</select>
+              <button type="button" aria-label={'Sprache '+(i+1)+' entfernen'} onClick={()=>set('sprachen',form.sprachen.filter((_,j)=>j!==i))} style={{border:'1px solid #D0D0D0',background:'var(--white)',borderRadius:4,padding:'4px 8px',cursor:'pointer'}}>×</button>
+            </div>)}{knopf('Sprache hinzufügen',()=>set('sprachen',[...form.sprachen,{sprache:'',niveau:''}]),false)}</div>
+          </Field>
+          <div className="field-row" style={reihe}>{NIRI_KANAELE.map(([k,l])=><Field key={k} label={l} badge="OPTIONAL" half><TI placeholder="https://" value={form[k]} onChange={v=>set(k,v)}/>{!niriUrlOk(form[k].trim())&&<div style={{fontSize:12,color:'var(--red)'}}>Vollständige Adresse mit https:// angeben.</div>}</Field>)}</div>
+          {profil.social_media&&<div style={{fontSize:12,color:'#777'}}>Altes Feld „Social Media“ (bleibt unverändert): {String(profil.social_media)}</div>}
+        </Section>
+        <Section title="Fotos und Rechte" icon="📷">
+          <Field label="Profilfotos" badge="PFLICHT" hint="1–3 Fotos, das erste ist das Hauptfoto">
+            {mock?<div style={{fontSize:12,color:'#7A5A00',background:'var(--yellow)',padding:'4px 8px',borderRadius:4,marginBottom:8}}>Mock-Modus: Upload ist abgeschaltet, Reihenfolge und Entfernen sind testbar.</div>:null}
+            <ProfilfotoUploader value={form.fotos} max={3} disabled={!!speicherGrund||beschaeftigt} uploadFn={mock?async()=>{throw new Error('Upload im Mock-Modus abgeschaltet');}:uploadFn} onChange={v=>setForm(f=>({...f,fotos:v,rechte:niriRechteFuer(v,f.rechte)}))}/>
+          </Field>
+          {rechte.map((r,i)=><div key={(r.foto_id||'x')+i} data-niri-recht={r.foto_id} style={{...reihe,alignItems:'flex-start',borderTop:'1px solid #EEE',paddingTop:10}}>
+            <Field label={'Foto '+(i+1)+': Urheber'} badge="PFLICHT" half><TI value={niriStr(r.urheber)} onChange={v=>setRecht(i,'urheber',v)}/></Field>
+            <Field label="Andere Personen erkennbar?" badge="PFLICHT" half><Radio name={'niri-pers-'+i} options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={r.personen_erkennbar===true?'ja':r.personen_erkennbar===false?'nein':''} onChange={v=>setRecht(i,'personen_erkennbar',v==='ja')}/></Field>
+            <label style={{fontSize:13,display:'flex',gap:6,alignItems:'center',marginBottom:12}}><input type="checkbox" checked={r.nutzung_website_und_reiseprogramme===true} onChange={e=>setRecht(i,'nutzung_website_und_reiseprogramme',e.target.checked)}/> Nutzung für Website und Reiseprogramme bestätigt</label>
+          </div>)}
+        </Section>
+        <Section title="Regionen" icon="🗺️">
+          <Field label="Regionen und Länder" badge="PFLICHT"><MC options={regionenOpts} value={form.regionen} onChange={setRegionen} columns={3}/></Field>
+          {fremdeRegionen.length>0&&<div style={{fontSize:13,marginBottom:12}}>Nicht in der Auswahlliste: {fremdeRegionen.map(r=><span key={r} style={{display:'inline-flex',gap:6,alignItems:'center',background:'var(--sage-light)',borderRadius:12,padding:'2px 10px',marginRight:6}}>{r}<button type="button" aria-label={r+' entfernen'} onClick={()=>setRegionen(form.regionen.filter(x=>x!==r))} style={{border:'none',background:'none',cursor:'pointer',fontSize:14}}>×</button></span>)}</div>}
+          {form.regionen.map(r=><Field key={r} label={'Insider-Tiefe: '+regionLabel(r)}><NiriRegler labels={NIRI_TIEFE} value={form.insider_tiefe[r]} onChange={v=>set('insider_tiefe',{...form.insider_tiefe,[r]:v})}/></Field>)}
+        </Section>
+        <Section title="Reisestil" icon="🎯">
+          <Field label="Planungsintensität" badge="PFLICHT"><NiriRegler labels={NIRI_PLANUNG} value={form.pre_curation} onChange={v=>set('pre_curation',String(v))}/></Field>
+          <Field label="Programmdichte" badge="PFLICHT"><NiriRegler labels={NIRI_DICHTE} value={form.programm_dichte} onChange={v=>set('programm_dichte',String(v))}/></Field>
+          <Field label="Komfort-Bandbreite" badge="PFLICHT"><MC options={[...NIRI_KOMFORT,...form.komfort.filter(x=>!NIRI_KOMFORT.includes(x))]} value={form.komfort} onChange={v=>set('komfort',v)} columns={3}/></Field>
+          <Field label="Begleitet auch Reisen?" hint="Intern, nicht öffentlich"><Radio name="niri-begl" options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={form.begleitung_aktiv?'ja':'nein'} onChange={v=>set('begleitung_aktiv',v==='ja')}/></Field>
+        </Section>
+      </fieldset>
+      {/* Aufbau steht im Prompt niri_extrakt 2,001 — bis zur Prüfung nur lesend und nicht im Speicheraufruf. */}
+      <Section title="Reiseerfahrung und Offenlegung (nur lesen)" icon="🔎">
+        {[['reiseerfahrung_json','Reiseerfahrung'],['offenlegung_json','Offenlegung']].map(([k,l])=><Field key={k} label={l}><pre style={{fontSize:12,whiteSpace:'pre-wrap',wordBreak:'break-word',background:'var(--beige-light)',border:'1px solid #E0E0E0',borderRadius:6,padding:10,margin:0}}>{(()=>{const v=safeJson(profil[k],profil[k]||'');return v===''?'(leer)':typeof v==='string'?v:JSON.stringify(v,null,2);})()}</pre></Field>)}
+      </Section>
+
+      <div style={{...kasten,marginTop:20}} data-niri="aktionen">
+        {blocker.length>0&&!speicherGrund&&<div style={{fontSize:13,color:'#B71C1C',marginBottom:8}}>Vor dem Speichern: {blocker.join(' · ')}</div>}
+        {fehlt.length>0&&<div style={{fontSize:13,color:'#7A5A00',marginBottom:8}}>Vor dem Veröffentlichen fehlt: {fehlt.join(' · ')}</div>}
+        <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+          {knopf(busy==='speichern'?'Wird gespeichert …':(!geaendert&&status==='profil_eingereicht'?'Als geprüft speichern':'Profil speichern'),speichern,beschaeftigt||!!speicherGrund||blocker.length>0||(!geaendert&&status!=='profil_eingereicht'),'voll',speicherGrund||(blocker.length?blocker.join(', '):!geaendert&&status!=='profil_eingereicht'?'Keine Änderungen':''))}
+          {knopf('Vorschau',()=>setVorschau(true),beschaeftigt)}
+          {knopf(busy==='pub'?'Wird veröffentlicht …':'Profil veröffentlichen',()=>setFrage({text:'Profilseite für „'+niriAnzeigename(form)+'“ veröffentlichen? Danach ist sie unter /whisperer/'+(form.slug||'<slug>')+'/ öffentlich.',ja:'Veröffentlichen',tun:veroeffentlichen}),beschaeftigt||!!pubGrund,'coral',pubGrund)}
+          <span style={{fontSize:12,color:'#777'}}>{geaendert?Object.keys(diff).length+' Felder geändert, nicht gespeichert':pubGrund}</span>
+        </div>
+      </div>
+    </div>}
+    {vorschau&&form&&<NiriVorschau form={form} regionLabel={regionLabel} onClose={()=>setVorschau(false)}/>}
+  </div>;
+}
+
 function App(){
   // Config (mit localStorage-Persistenz)
   const[apiBase,setApiBase]=useState(ls('apiBase','https://n8n-ww.fanbuch.de/webhook/reise-api-ww-v2'));
@@ -2240,6 +2739,9 @@ function App(){
     begl_geschlecht:'', begl_vorab_gespraech:false
   });
   const setW=(key,val)=>setWhisperer(p=>({...p,[key]:val}));
+  // v0.34.0 (Auftrag 6A): Reiter „Whisperer-Profil“ hat für admin zwei Bereiche: 'eigenes' (Login-Profil) | 'niri'.
+  const[whispBereich,setWhispBereich]=useState('eigenes');
+  const niriAktiv=role==='admin'&&whispBereich==='niri';
   const[whispererStatus,setWhispererStatus]=useState(null);
   const[whispererMsg,setWhispererMsg]=useState('');
 
@@ -5225,7 +5727,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.33.0 (Titel ändern)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.34.0 (Niri)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -5308,7 +5810,12 @@ function App(){
       </div>}
 
       {/* WHISPERER TAB */}
-      {!showJson&&tab==='whisperer'&&(()=>{
+      {/* v0.34.0 (Auftrag 6A): Umschalter und Niri-Verwaltung, nur admin. Bleibt beim Reiterwechsel gemountet (ungespeicherte Eingaben). */}
+      {!showJson&&tab==='whisperer'&&role==='admin'&&<div style={{display:'flex',gap:8,marginBottom:16,flexWrap:'wrap'}}>
+        {[['eigenes','Mein Login-Profil'],['niri','Whisperer verwalten']].map(([k,l])=><button type="button" key={k} data-bereich={k} aria-pressed={whispBereich===k} onClick={()=>setWhispBereich(k)} style={{padding:'8px 18px',borderRadius:20,border:(whispBereich===k?'2px solid var(--sage)':'1px solid #D0D0D0'),background:whispBereich===k?'var(--sage-light)':'var(--white)',fontSize:13,fontWeight:whispBereich===k?700:400,fontFamily:'inherit',color:'var(--anthrazit)',cursor:'pointer'}}>{l}</button>)}
+      </div>}
+      {role==='admin'&&<NiriVerwaltung sichtbar={!showJson&&tab==='whisperer'&&niriAktiv} apiBase={apiBase} headerName={authHeaderName} headerValue={authHeaderValue} userId={currentUserId} regionenOpts={taxRegionLand} uploadFn={uploadProfilfoto}/>}
+      {!showJson&&tab==='whisperer'&&!niriAktiv&&(()=>{
         const NIVEAUS=['Muttersprache','Fließend','Gut','Grundkenntnisse'];
         const SPRACHEN=['Deutsch','Englisch','Französisch','Spanisch','Italienisch','Portugiesisch','Niederländisch','Russisch','Polnisch','Türkisch','Arabisch','Chinesisch','Japanisch','Andere'];
         const FAMILIENSTAND=['Keine Angabe','Single','In Partnerschaft','Verheiratet','Familie mit Kindern'];
@@ -6392,7 +6899,7 @@ function App(){
           Im Whisperer-Tab werden ausschließlich Profil-Aktionen angeboten (Sage-getönt).
           In den Reise-Tabs (trip, tage) bleiben die Reise-Aktionen (neutral).
           showJson schaltet den Footer komplett ab (wie bisher). */}
-      {!showJson&&tab==='whisperer'&&<div style={{marginTop:40,padding:'16px',borderTop:'2px solid var(--sage-light)',background:'rgba(122,139,111,0.08)',borderRadius:'0 0 8px 8px',display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
+      {!showJson&&tab==='whisperer'&&!niriAktiv&&<div style={{marginTop:40,padding:'16px',borderTop:'2px solid var(--sage-light)',background:'rgba(122,139,111,0.08)',borderRadius:'0 0 8px 8px',display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
         <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
           {whisperer.whisperer_id&&<span style={{display:'inline-flex',alignItems:'center',gap:6,padding:'4px 10px',background:'var(--white)',border:'1px solid var(--sage-light)',borderRadius:4,fontSize:11,fontWeight:600,color:'var(--sage-dark)'}}>{whisperer.whisperer_id}</span>}
           {whispererStatus==='saving'&&<><span className="status-dot" style={{background:'#FFC107'}}></span><span style={{fontSize:12,color:'#FFC107'}}>{whispererMsg}</span></>}
