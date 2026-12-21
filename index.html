@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.36.1 (Niri, Runde 2)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.37.0 (Niri, Runde 2)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1788,10 +1788,9 @@ function TitelAendernBlock({reiseId,status,seoTitle,userId,apiBase,headerName,he
 }
 
 // ===================== v0.35.0: AUFTRAG 6B, TEIL C — RUNDE 2 IM CURATOR (WF-NORA-R2, nur admin) =====================
-// Brief e→b 2026-12-19 Teil C, e-D303. r2-einladen ist live (WF-NORA-R2 v1.0). Zum Lesen und Bearbeiten der Rückmeldungen
-// gibt es noch KEINEN Endpunkt (Kontraktvorschlag b→c 2026-12-21: r2-rueckmeldungen, r2-rueckmeldung-status).
-// Erst nach Lieferung durch c auf true setzen.
-const R2_RUECKMELDUNGEN_LIVE=false;
+// Brief e→b 2026-12-19 Teil C, e-D303. r2-einladen seit WF-NORA-R2 v1.0.
+// v0.37.0: r2-rueckmeldungen und r2-rueckmeldung-status sind live (WF-NORA-R2 v1.1, Übergabe c Auftrag 19, 2026-12-21).
+const R2_RUECKMELDUNGEN_LIVE=true;
 const R2_FEHLER={
   user_id_fehlt:'Keine user_id übergeben — bitte neu einloggen.',
   nicht_berechtigt:'Nur Admins dürfen diese Aktion ausführen.',
@@ -1870,7 +1869,7 @@ function RueckmeldungenBlock({reiseId,userId,apiBase,headerName,headerValue}){
     {!R2_RUECKMELDUNGEN_LIVE&&<div style={{fontSize:13,padding:'8px 12px',background:'var(--yellow)',borderRadius:6,color:'#7A5A00'}}>Anmerkungen des Whisperers stehen vorerst nur im Tab „Rueckmeldungen“. Der Endpunkt für diese Liste fehlt noch. Korrekturpaare erscheinen unten in der Tabelle.</div>}
     {err&&<div role="alert" style={{fontSize:13,padding:'8px 12px',borderRadius:6,background:'#FFEBEE',border:'1px solid var(--red)',color:'#B71C1C',marginBottom:8}}>{err}</div>}
     {liste&&zeige.length===0&&<div style={{fontSize:13,color:'#888'}}>Keine Rückmeldungen.</div>}
-    {zeige.map(r=>{const m=R2_STATUS[r.status]||{label:r.status||'—',bg:'#F5F5F5',border:'#CCC',fg:'#555'};return <div key={r.rueckmeldung_id} data-rm={r.rueckmeldung_id} style={{borderTop:'1px solid #EEE',padding:'10px 0',fontSize:13,display:'flex',gap:12,flexWrap:'wrap',justifyContent:'space-between'}}>
+    {zeige.map((r,i)=>{const m=R2_STATUS[r.status]||{label:r.status||'—',bg:'#F5F5F5',border:'#CCC',fg:'#555'};return <div key={r.rueckmeldung_id+'-'+i} data-rm={r.rueckmeldung_id} style={{borderTop:'1px solid #EEE',padding:'10px 0',fontSize:13,display:'flex',gap:12,flexWrap:'wrap',justifyContent:'space-between'}}>
       <div style={{flex:'1 1 300px',minWidth:0,overflowWrap:'anywhere'}}>
         <div style={{fontSize:12,color:'#777'}}>{R2_ART[r.art]||r.art}{r.tag!==''&&r.tag!=null?' · Tag '+r.tag:''}{r.seite?' · Seite '+r.seite+(r.bereich?' ('+r.bereich+')':''):''} <span style={{padding:'1px 8px',borderRadius:10,fontSize:11,fontWeight:700,background:m.bg,border:'1px solid '+m.border,color:m.fg}}>{m.label}</span></div>
         {r.alt&&<div style={{color:'#555'}}>„{r.alt}“</div>}
@@ -5852,7 +5851,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.36.1 (Niri, Runde 2)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.37.0 (Niri, Runde 2)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
