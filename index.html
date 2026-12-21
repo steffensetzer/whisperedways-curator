@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.33.0 (Titel ändern)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.35.0 (Runde 2)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -1786,6 +1786,103 @@ function TitelAendernBlock({reiseId,status,seoTitle,userId,apiBase,headerName,he
   </div>;
 }
 
+// ===================== v0.35.0: AUFTRAG 6B, TEIL C — RUNDE 2 IM CURATOR (WF-NORA-R2, nur admin) =====================
+// Brief e→b 2026-12-19 Teil C, e-D303. r2-einladen ist live (WF-NORA-R2 v1.0). Zum Lesen und Bearbeiten der Rückmeldungen
+// gibt es noch KEINEN Endpunkt (Kontraktvorschlag b→c 2026-12-21: r2-rueckmeldungen, r2-rueckmeldung-status).
+// Erst nach Lieferung durch c auf true setzen.
+const R2_RUECKMELDUNGEN_LIVE=false;
+const R2_FEHLER={
+  user_id_fehlt:'Keine user_id übergeben — bitte neu einloggen.',
+  nicht_berechtigt:'Nur Admins dürfen diese Aktion ausführen.',
+  pflichtfeld_fehlt:'Pflichtfeld fehlt.',
+  feld_ungueltig:'Ungültiger Wert.',
+  reise_unbekannt:'Reise im Sheet nicht gefunden.',
+  status_unzulaessig:'In diesem Status nicht möglich.',
+  fragen_ungueltig:'Die Fragen an den Whisperer sind kein gültiges JSON (Reisen_Roh, fragen_an_whisperer_json).',
+  eintrag_unbekannt:'Rückmeldung nicht gefunden — Liste neu laden.',
+  sheets_nicht_erreichbar:'Google Sheets ist gerade nicht erreichbar.',
+  technischer_fehler:'Technischer Fehler im Workflow (an WF2 gemeldet).'
+};
+const R2_ART={anmerkung_stelle:'Anmerkung zur Textstelle',anmerkung_seite:'Anmerkung zur Seite',allgemein:'Allgemeine Anmerkung',eingabe_delta:'Sachliche Änderung (Eingabe)',nora_antwort:'Antwort an Nora'};
+const R2_STATUS={offen:{label:'offen',bg:'var(--yellow)',border:'#E6D9A8',fg:'#7A5A00'},uebernommen:{label:'übernommen',bg:'#E8F5E9',border:'var(--green)',fg:'#2E7D32'},verworfen:{label:'verworfen',bg:'#EEE',border:'#CCC',fg:'#777'}};
+async function r2Ruf({apiBase,headerName,headerValue,userId},pfad,body){
+  const headers={'Content-Type':'application/json'};if(headerName&&headerValue)headers[headerName]=headerValue;
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),120000);let st=0,txt='',data=null;
+  try{const res=await fetch(apiBase.replace(/\/reise-api-ww-v2\/?$/,'')+'/'+pfad,{method:'POST',headers,signal:ctl.signal,body:JSON.stringify({user_id:userId,...body})});st=res.status;txt=await res.text();}
+  catch(e){throw new Error((e.name==='AbortError'?'Zeitlimit 120 s erreicht':'Verbindung abgebrochen')+'. Ob die Aktion ausgeführt wurde, ist unklar.');}
+  finally{clearTimeout(t);}
+  try{data=JSON.parse(txt);}catch{data=null;}
+  if(data&&typeof data==='object'&&data.ok===true) return data;
+  const code=(data&&data.fehler)||'',hinweis=(data&&data.hinweis)||'';
+  const e=new Error((code?(R2_FEHLER[code]||'Fehler.'):'Antwort ohne ok-Feld (als Fehler gewertet).')+(hinweis?' '+hinweis:'')+' (HTTP '+st+(code?', '+code:'')+')');e.code=code;throw e;
+}
+const r2Knopf=(label,onClick,aus,art)=><button type="button" onClick={onClick} disabled={aus} style={{padding:'6px 14px',borderRadius:6,fontSize:13,fontWeight:600,fontFamily:'inherit',cursor:aus?'not-allowed':'pointer',opacity:aus?0.5:1,border:'2px solid var(--sage)',background:art==='voll'?'var(--sage)':'var(--white)',color:art==='voll'?'#fff':'var(--sage-dark)'}}>{label}</button>;
+const r2Kasten={border:'1px solid #E0D9CF',borderRadius:8,padding:'12px 14px',background:'var(--white)',marginBottom:16};
+
+function Runde2Einladen({reiseId,status,pdfUrl,userId,apiBase,headerName,headerValue}){
+  const[frage,setFrage]=useState(false);
+  const[busy,setBusy]=useState(false);
+  const[link,setLink]=useState(null);      // {url,gueltig_bis,ersetzt} — nur im Speicher
+  const[kopiert,setKopiert]=useState('');
+  const[err,setErr]=useState('');
+  const grund=status!=='kandidat'?'Nur bei Status „Kandidat liegt vor“ (aktuell: '+(FREIGABE_LABELS[status]||status||'kein Kandidat')+').':!pdfUrl?'Es liegt noch kein Kandidaten-PDF vor.':'';
+  const los=async()=>{
+    setFrage(false);setBusy(true);setErr('');setLink(null);setKopiert('');
+    try{const r=await r2Ruf({apiBase,headerName,headerValue,userId},'r2-einladen',{reise_id:reiseId});if(!r.url)throw new Error('Antwort ohne url — erneut einladen.');setLink(r);}
+    catch(e){setErr(e.message);}finally{setBusy(false);}
+  };
+  const bis=link&&link.gueltig_bis?new Date(link.gueltig_bis):null;
+  return <div style={r2Kasten} data-r2="einladen">
+    <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+      <div style={{fontWeight:700,fontSize:14}}>Runde 2 mit dem Whisperer</div>
+      <div style={{fontSize:12,color:'#777',flex:1,minWidth:200}}>{grund||'Erzeugt den Link zur Korrekturseite, gültig höchstens 30 Tage. Es wird keine Mail verschickt.'}</div>
+      {!frage&&r2Knopf(busy?'Link wird erzeugt …':'Runde 2 einladen',()=>{setErr('');setFrage(true);},busy||!!grund)}
+    </div>
+    {frage&&<div style={{marginTop:10,padding:'10px 12px',background:'#F5F0EB',borderRadius:6,fontSize:13}}>
+      Neuen Link erzeugen? Ein früherer Link zu dieser Reise gilt danach nicht mehr. Bereits gespeicherte Einträge bleiben erhalten.
+      <div style={{display:'flex',gap:8,marginTop:8}}>{r2Knopf('Link erzeugen',los,busy,'voll')}{r2Knopf('Abbrechen',()=>setFrage(false),busy)}</div>
+    </div>}
+    {err&&<div role="alert" style={{marginTop:10,padding:'8px 12px',borderRadius:6,fontSize:13,background:'#FFEBEE',border:'1px solid var(--red)',color:'#B71C1C'}}>{err}</div>}
+    {link&&<div style={{marginTop:10,padding:'10px 12px',background:'#F5F0EB',borderRadius:6}}>
+      <div style={{fontSize:13,marginBottom:6}}>{bis&&!isNaN(bis)?<>Gültig bis <b>{bis.toLocaleDateString('de-DE')}</b>. </>:null}{Number(link.ersetzt)>0?'Der bisherige Link gilt nicht mehr. ':''}Jetzt kopieren: Der Link wird nach dem Verlassen nicht mehr angezeigt.</div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><input aria-label="Link Runde 2" readOnly value={link.url} onFocus={e=>e.target.select()} style={{...iStyle,flex:'1 1 260px',width:'auto',fontFamily:'monospace',fontSize:12}}/>{r2Knopf(kopiert==='ok'?'Kopiert':'Link kopieren',async()=>{try{await navigator.clipboard.writeText(link.url);setKopiert('ok');}catch{setKopiert('fehler');}},false,'voll')}</div>
+      {kopiert==='fehler'&&<div style={{fontSize:12,color:'var(--red)',marginTop:4}}>Kopieren nicht möglich. Link im Feld markieren und von Hand kopieren.</div>}
+    </div>}
+  </div>;
+}
+
+function RueckmeldungenBlock({reiseId,userId,apiBase,headerName,headerValue}){
+  const[liste,setListe]=useState(null);
+  const[busy,setBusy]=useState('');
+  const[err,setErr]=useState('');
+  const[mitVerworfen,setMitVerworfen]=useState(false);
+  const ctx={apiBase,headerName,headerValue,userId};
+  const lade=async()=>{setBusy('liste');setErr('');try{const r=await r2Ruf(ctx,'r2-rueckmeldungen',{reise_id:reiseId});if(!Array.isArray(r.rueckmeldungen))throw new Error('Antwort ohne Liste.');setListe(r.rueckmeldungen);}catch(e){setErr(e.message);}finally{setBusy('');}};
+  useEffect(()=>{if(R2_RUECKMELDUNGEN_LIVE)lade();},[reiseId]);
+  const setze=async(id,status)=>{setBusy(id);setErr('');try{const r=await r2Ruf(ctx,'r2-rueckmeldung-status',{reise_id:reiseId,rueckmeldung_id:id,status});setListe(l=>l.map(x=>x.rueckmeldung_id===id?{...x,status:r.status||status}:x));}catch(e){setErr(e.message);}finally{setBusy('');}};
+  const alle=liste||[],zeige=alle.filter(r=>mitVerworfen||r.status!=='verworfen'),weg=alle.filter(r=>r.status==='verworfen').length;
+  return <div style={r2Kasten} data-r2="rueckmeldungen">
+    <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:6}}>
+      <div style={{fontWeight:700,fontSize:14,flex:1}}>Rückmeldungen aus Runde 2{liste?' ('+alle.filter(r=>r.status==='offen').length+' offen)':''}</div>
+      {R2_RUECKMELDUNGEN_LIVE&&r2Knopf(busy==='liste'?'Lädt …':'Neu laden',lade,!!busy)}
+    </div>
+    {!R2_RUECKMELDUNGEN_LIVE&&<div style={{fontSize:13,padding:'8px 12px',background:'var(--yellow)',borderRadius:6,color:'#7A5A00'}}>Anmerkungen des Whisperers stehen vorerst nur im Tab „Rueckmeldungen“. Der Endpunkt für diese Liste fehlt noch. Korrekturpaare erscheinen unten in der Tabelle.</div>}
+    {err&&<div role="alert" style={{fontSize:13,padding:'8px 12px',borderRadius:6,background:'#FFEBEE',border:'1px solid var(--red)',color:'#B71C1C',marginBottom:8}}>{err}</div>}
+    {liste&&zeige.length===0&&<div style={{fontSize:13,color:'#888'}}>Keine Rückmeldungen.</div>}
+    {zeige.map(r=>{const m=R2_STATUS[r.status]||{label:r.status||'—',bg:'#F5F5F5',border:'#CCC',fg:'#555'};return <div key={r.rueckmeldung_id} data-rm={r.rueckmeldung_id} style={{borderTop:'1px solid #EEE',padding:'10px 0',fontSize:13,display:'flex',gap:12,flexWrap:'wrap',justifyContent:'space-between'}}>
+      <div style={{flex:'1 1 300px',minWidth:0,overflowWrap:'anywhere'}}>
+        <div style={{fontSize:12,color:'#777'}}>{R2_ART[r.art]||r.art}{r.tag!==''&&r.tag!=null?' · Tag '+r.tag:''}{r.seite?' · Seite '+r.seite+(r.bereich?' ('+r.bereich+')':''):''} <span style={{padding:'1px 8px',borderRadius:10,fontSize:11,fontWeight:700,background:m.bg,border:'1px solid '+m.border,color:m.fg}}>{m.label}</span></div>
+        {r.alt&&<div style={{color:'#555'}}>„{r.alt}“</div>}
+        <div style={{whiteSpace:'pre-wrap'}}>{r.text}</div>
+        {r.anker&&!r.alt&&<div style={{fontSize:11,color:'#888'}}>Textanfang der Seite: {r.anker}</div>}
+      </div>
+      <div style={{display:'flex',gap:6,alignItems:'flex-start'}}>{r.status==='offen'?<>{r2Knopf(busy===r.rueckmeldung_id?'…':'Übernehmen',()=>setze(r.rueckmeldung_id,'uebernommen'),!!busy,'voll')}{r2Knopf('Verwerfen',()=>setze(r.rueckmeldung_id,'verworfen'),!!busy)}</>:r2Knopf('Wieder öffnen',()=>setze(r.rueckmeldung_id,'offen'),!!busy)}</div>
+    </div>;})}
+    {weg>0&&<label style={{fontSize:12,color:'#777',display:'inline-flex',gap:6,alignItems:'center',marginTop:6}}><input type="checkbox" checked={mitVerworfen} onChange={e=>setMitVerworfen(e.target.checked)}/> Verworfene zeigen ({weg})</label>}
+    {liste&&zeige.length>0&&<div style={{fontSize:12,color:'#888',marginTop:8}}>„Übernehmen“ setzt nur den Status. Den Text ändern Korrekturpaare, sachliche Änderungen die Reise-Eingabe.</div>}
+  </div>;
+}
+
 function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onApplied}){
   const korr=useKorrekturEndpoint({apiBase,headerName,headerValue,userId,role});
   const[data,setData]=useState(null);        // Antwort `get`: {ziel_feld, paare:[…]}
@@ -1893,13 +1990,13 @@ function EndredaktionTab({reiseId,role,userId,apiBase,headerName,headerValue,onA
     const rot=p.status==='nicht_gefunden'||p.status==='mehrdeutig';
     const isEdit=form.nr!=null&&String(form.nr)===String(p.nr);
     return <React.Fragment key={p.nr}>
-      <tr style={{background:isEdit?'#FFF8E6':(p.status==='verworfen'?'#FAFAFA':'transparent'),opacity:p.status==='verworfen'?0.7:1}}>
+      <tr style={{background:isEdit?'#FFF8E6':(p.status==='verworfen'?'#FAFAFA':p.quelle==='whisperer'?'var(--yellow)':'transparent'),opacity:p.status==='verworfen'?0.7:1}}>
         <td style={td}>{p.nr}</td>
         <td style={td}>{(p.tag===''||p.tag===null||p.tag===undefined)?<span style={{color:'#999'}}>ganz</span>:p.tag}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.alt}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:260}}>{p.neu}</td>
         <td style={td} title={p.art&&KORR_ART[p.art]?p.art+' – '+KORR_ART[p.art].label:''}>{p.art?<span style={{borderBottom:KORR_ART[p.art]?'1px dotted #999':'none',cursor:KORR_ART[p.art]?'help':'default'}}>{p.art}</span>:''}</td>
-        <td style={td}>{p.quelle||''}</td>
+        <td style={td}>{p.quelle==='whisperer'?<b>whisperer</b>:(p.quelle||'')}</td>
         <td style={td}><KorrStatusBadge status={p.status}/>{ueberholtDurch(p)!=null&&<div style={{fontSize:11,color:'var(--sage-dark)',marginTop:3,whiteSpace:'nowrap'}}>überholt durch Nr. {ueberholtDurch(p)}</div>}{p.angewendet_am&&<div style={{fontSize:10,color:'#999',marginTop:3}}>{ts(p.angewendet_am)}</div>}</td>
         <td style={{...td,whiteSpace:'pre-wrap',wordBreak:'break-word',maxWidth:180,color:'#666'}}>{p.notiz||''}</td>
         <td style={{...td,whiteSpace:'nowrap'}}>
@@ -5225,7 +5322,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.33.0 (Titel ändern)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.35.0 (Runde 2)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -6140,6 +6237,9 @@ function App(){
         headerValue={authHeaderValue}
         onChanged={(neu)=>setFreigabe(p=>({...p,seo_title:neu||p.seo_title}))}
       />}
+      {/* v0.35.0 (Auftrag 6B, Teil C): Runde 2 einladen und Rückmeldungen — nur admin. */}
+      {!showJson&&tab==='korrektur'&&titelSichtbar&&<Runde2Einladen key={'r2-'+freigabe.reise_id} reiseId={freigabe.reise_id} status={freigabe.status} pdfUrl={freigabe.kandidat_pdf_url} userId={currentUserId} apiBase={apiBase} headerName={authHeaderName} headerValue={authHeaderValue}/>}
+      {!showJson&&tab==='korrektur'&&role==='admin'&&korrekturErlaubt&&<RueckmeldungenBlock key={'rm-'+freigabe.reise_id} reiseId={freigabe.reise_id} userId={currentUserId} apiBase={apiBase} headerName={authHeaderName} headerValue={authHeaderValue}/>}
       {!showJson&&tab==='korrektur'&&(korrekturErlaubt
         ?<EndredaktionTab
           key={freigabe.reise_id}

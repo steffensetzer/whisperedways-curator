@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Deine Reise abstimmen – Whispered Ways</title>
+<!-- Korrekturseite Runde 2, v1.0 (Auftrag b 6B, Teil B). Kontrakt Nora Runde 2 §3/§4, WF-NORA-R2 v1.0.
+     Eigene Datei außerhalb des Curators. Der Link-Token steht nur in der Adresse und im Body der Aufrufe, nie im Browserspeicher. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+:root{--sage:#7A8B6F;--sage-dark:#4F5E46;--sage-light:#DDE4D6;--coral:#E07A5F;--coral-dark:#A8432A;--ink:#3D3D3D;--beige:#F5F0EB;--line:#DED6CC;--grau:#6B6660}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:16px/1.5 Calibri,'Segoe UI',Arial,sans-serif;color:var(--ink);background:var(--beige)}
+h1,h2{font-family:Georgia,'Times New Roman',serif;font-weight:700;margin:0;text-wrap:balance}
+h1{font-size:20px}h2{font-size:17px;color:var(--sage-dark)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--sage);background:#fff;color:var(--sage-dark);border-radius:6px;padding:6px 12px;font-weight:600}
+button:hover:not(:disabled){background:var(--sage-light)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.haupt{background:var(--sage-dark);border-color:var(--sage-dark);color:#fff}
+button.haupt:hover:not(:disabled){background:#3E4B37}
+button.weg{border-color:transparent;background:none;color:var(--coral-dark);padding:4px 6px}
+:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+textarea,input[type=text],select{width:100%;border:1px solid #BDB4A8;border-radius:6px;padding:8px 10px;background:#fff}
+textarea{resize:vertical}
+label.f{display:block;font-weight:600;font-size:14px;margin:10px 0 4px}
+.hint{font-size:14px;color:var(--grau)}
+#app{height:100%;display:flex;flex-direction:column}
+header{background:#fff;border-bottom:1px solid var(--line);padding:10px 20px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header .t{min-width:0}
+#stand{font-size:14px;color:var(--grau)}
+.leiste{padding:8px 20px;font-size:15px;background:#FFF4CC;border-bottom:1px solid #E6D9A8}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,3fr) minmax(380px,2fr)}
+#links{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+#pdfkopf{display:flex;align-items:center;gap:8px;padding:6px 20px;background:#fff;border-bottom:1px solid var(--line);font-size:14px;flex-wrap:wrap}
+#pdfkopf .wo{flex:1;font-variant-numeric:tabular-nums}
+#pdf{flex:1;overflow:auto;padding:16px 28px 40px;position:relative;background:#E6DFD6}
+.seite{position:relative;margin:0 auto 16px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.seite canvas{display:block;width:100%;height:100%}
+.textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;-webkit-text-size-adjust:none;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0}
+.textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%}
+.textLayer ::selection{background:rgba(224,122,95,.35)}
+.marke{position:absolute;right:-22px;width:24px;height:24px;border-radius:12px;border:2px solid #fff;background:var(--coral-dark);color:#fff;font-size:12px;font-weight:700;padding:0;line-height:18px;z-index:3}
+.marke:hover:not(:disabled){background:var(--ink)}
+.band{position:absolute;left:0;right:0;background:rgba(224,122,95,.2);border:1px solid var(--coral);pointer-events:none;z-index:2}
+#auswahl{position:fixed;z-index:20;display:flex;gap:6px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+#rechts{overflow:auto;min-height:0;padding:16px 20px 40px}
+section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:16px}
+section>.k{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+#fragen{margin-bottom:10px}
+#verlauf{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:2px}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 12px;border-radius:10px;max-width:92%}
+.msg.nora{background:var(--beige);align-self:flex-start}
+.msg.ich{background:var(--sage-light);align-self:flex-end}
+.vor{border:1px solid var(--line);border-left:4px solid var(--coral);border-radius:6px;padding:8px 10px;font-size:15px}
+.reihe{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.arten{display:flex;gap:6px;flex-wrap:wrap}
+.arten button[aria-pressed=true]{background:var(--sage-dark);color:#fff}
+.pr{font-size:14px;margin-top:6px;padding:6px 10px;border-radius:6px}
+.pr.gut{background:#E4F1E2;color:#24582A}.pr.gelb{background:#FFF4CC;color:#6B5200}.pr.rot{background:#FBE4E0;color:#8C2A17}.pr.grau{background:#EEE;color:#555}
+.eintrag{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.eintrag:first-child{border-top:0}
+.eintrag.aktiv{background:#FFF7F3}
+.eintrag .m{font-size:14px;color:var(--grau);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.alt{text-decoration:line-through;color:#7A4A40}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:min(560px,92vw);padding:10px 16px;border-radius:8px;background:var(--ink);color:#fff;z-index:40}
+#toast.err{background:#8C2A17}
+.blatt{max-width:560px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:28px}
+dialog{border:0;border-radius:12px;padding:24px;max-width:520px;width:calc(100% - 32px);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+#schmal{display:none}
+@media(max-width:1023px){
+  #app{height:auto}
+  #schmal{display:block}
+  main{display:block}
+  #links{border:0}
+  #pdf{height:75vh;padding:12px 26px 24px 12px;flex:none}
+  .nurbreit{display:none!important}
+  #rechts{padding:12px;overflow:visible}
+  header{padding:10px 12px}
+}
+@media(prefers-reduced-motion:no-preference){#pdf,#rechts{scroll-behavior:smooth}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+'use strict';
+(function(){
+const API='https://n8n-ww.fanbuch.de/webhook/';
+const WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const TOKEN=(new URLSearchParams(location.search).get('t')||'').trim();
+const ZEIT={'r2-nora':300000};
+const MAX=5000,MAX_NORA=8000;
+const ART={korrektur:'Korrektur',anmerkung_stelle:'Anmerkung zur Textstelle',anmerkung_seite:'Anmerkung zur Seite',allgemein:'Allgemeine Anmerkung',eingabe_delta:'Sachliche Änderung',nora_antwort:'Antwort an Nora'};
+const TEXTE={
+  token_ungueltig:['Dieser Link funktioniert nicht','Bitte öffne den Link genau so, wie er in deiner Mail steht. Klappt es weiter nicht, melde dich kurz bei uns.'],
+  token_abgelaufen:['Dieser Link gilt nicht mehr','Bitte melde dich kurz bei uns, dann bekommst du einen neuen.'],
+  abgeschlossen:['Deine Rückmeldung ist bei uns','Vielen Dank! Du kannst alles noch lesen, aber nichts mehr ändern.'],
+  status_unzulaessig:['Diese Reise ist gerade nicht zur Abstimmung offen','Bitte melde dich kurz bei uns.']
+};
+const FEHLER={
+  nicht_eindeutig:'Die Textstelle lässt sich nicht eindeutig zuordnen. Markiere sie länger oder speichere sie als Anmerkung.',
+  neu_leer:'Bitte gib den neuen Text an.',
+  eintrag_unbekannt:'Diesen Eintrag gibt es nicht mehr.',
+  eintrag_gesperrt:'Dieser Eintrag ist schon in Bearbeitung und lässt sich nicht mehr löschen.',
+  verlauf_veraltet:'Das Gespräch wurde in einem anderen Fenster fortgesetzt. Bitte lade die Seite neu.',
+  tageslimit:'Für heute ist das Nachrichtenlimit erreicht. Morgen geht es weiter.',
+  sheets_nicht_erreichbar:'Der Speicher ist gerade nicht erreichbar. Bitte versuche es in einigen Minuten noch einmal.'
+};
+const Z={d:null,eintraege:[],verlauf:[],version:0,lesen:false,form:null,pruef:null,noraBusy:false,abgelehnt:new Set(),aktiv:''};
+const $=id=>document.getElementById(id);
+// Alle Texte laufen über textContent, nie über innerHTML.
+function h(tag,p,...k){const e=document.createElement(tag);for(const a in p||{}){const v=p[a];if(v===undefined||v===null||v===false)continue;if(a.startsWith('on'))e.addEventListener(a.slice(2),v);else if(a==='class')e.className=v;else if(a in e&&a!=='list'&&!a.includes('-'))e[a]=v;else e.setAttribute(a,v===true?'':v);}
+  k.flat(9).forEach(x=>{if(x!==null&&x!==undefined&&x!==false)e.append(x.nodeType?x:document.createTextNode(String(x)));});return e;}
+const dazu=(e,...k)=>k.flat(9).forEach(x=>{if(x!==null&&x!==undefined&&x!==false&&x!=='')e.append(x);});
+const fuelle=(e,...k)=>{e.replaceChildren();dazu(e,...k);};
+const str=v=>v===null||v===undefined?'':String(v);
+const breit=()=>matchMedia('(min-width:1024px)').matches;
+
+// ---------- Aufrufe ----------
+async function sende(pfad,body){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ZEIT[pfad]||90000);
+  let st=0,d=null;
+  try{const r=await fetch(API+pfad,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:TOKEN,...body}),signal:c.signal,referrerPolicy:'no-referrer'});st=r.status;const x=await r.text();try{d=JSON.parse(x);}catch{}}
+  catch(e){const f=new Error('Keine Verbindung. Bitte prüfe dein Internet und versuche es noch einmal.');f.code='netz';throw f;}
+  finally{clearTimeout(t);}
+  if(d&&d.ok===true) return d;                       // ohne ok:true immer Fehler (auch HTTP 200 mit leerem Body)
+  const code=str(d&&d.fehler);
+  const f=new Error(FEHLER[code]||str(d&&d.hinweis)||'Das hat gerade nicht geklappt. Bitte versuche es noch einmal.');
+  f.code=code;f.data=d;f.status=st;throw f;
+}
+// Schreibende Aufrufe nacheinander: gleichzeitiges Speichern kann doppelte Nummern ergeben (L-WW-219).
+let kette=Promise.resolve(),offen=0;
+function schreibe(pfad,body){
+  offen++;stand();
+  const p=kette.then(()=>sende(pfad,body));
+  kette=p.catch(()=>{});
+  return p.finally(()=>{offen--;stand();}).catch(e=>{if(['abgeschlossen','status_unzulaessig','token_abgelaufen','token_ungueltig'].includes(e.code))sperre(e.code);throw e;});
+}
+function stand(){const s=$('stand');if(s)s.textContent=Z.lesen?'Nur Lesen':offen?'Wird gespeichert …':Z.eintraege.length+(Z.eintraege.length===1?' Eintrag':' Einträge')+' gespeichert';}
+let toastT;function toast(text,err){const a=$('toast');if(a)a.remove();document.body.append(h('div',{id:'toast',class:err?'err':'',role:err?'alert':'status'},text));clearTimeout(toastT);toastT=setTimeout(()=>{const b=$('toast');if(b)b.remove();},err?9000:4000);}
+function sperre(code){Z.lesen=true;Z.sperrCode=code;zeichneAlles();}
+
+// ---------- Textsuche: gleiche Regeln wie WF-NORA-R2 „r2Varianten“/„r2Zaehle“, auf text_norm (eine Zeile je Textstück) ----------
+const norm=s=>str(s).replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();
+function varianten(a){const l=str(a).replace(/[\u00ad\u200b-\u200d\ufeff]/g,'').replace(/[\ufb00-\ufb06]/g,c=>c.normalize('NFKC'));
+  return [...new Set([str(a),l,l.replace(/(\p{L})-\s+(\p{Ll})/gu,'$1$2'),l.replace(/(\p{L})-\s+(\p{L})/gu,'$1-$2')].map(norm))].filter(Boolean);}
+function zaehle(text,a){let n=0;text.split('\n').forEach(z=>{let i=z.indexOf(a);while(i!==-1){n++;i=z.indexOf(a,i+a.length);}});return n;}
+function sucheLokal(alt,tag){
+  const ab=Z.d.tage.filter(x=>!str(tag)||String(x.tag)===String(tag));
+  for(const v of varianten(alt)){
+    const tr=ab.map(x=>({x,n:zaehle(str(x.text_norm),v)})).filter(q=>q.n);const n=tr.reduce((s,q)=>s+q.n,0);
+    if(n) return {treffer:n===1?'eindeutig':'mehrfach',alt:v,tage:tr.filter(q=>q.x.typ==='tag').map(q=>q.x.tag)};
+  }
+  return {treffer:'keiner',alt:norm(alt),tage:[]};
+}
+
+// ---------- PDF ----------
+const P={doc:null,seiten:[],zoom:1,text:[],tag:[],obs:null,lauf:0};
+async function ladePdf(){
+  const box=$('pdf');
+  const zeigeFehler=()=>{fuelle(box,h('div',{class:'pr rot'},'Das PDF lässt sich hier nicht anzeigen. ',Z.d.pdf_url?h('a',{href:Z.d.pdf_url,target:'_blank',rel:'noopener noreferrer'},'PDF in neuem Fenster öffnen'):'Bitte melde dich kurz bei uns.',' Textstellen kannst du auch von Hand in das Formular kopieren.'));$('wo').textContent='PDF nicht geladen';};
+  if(!Z.d.pdf_url||!/^https:\/\//.test(Z.d.pdf_url)||!window.pdfjsLib) return zeigeFehler();
+  pdfjsLib.GlobalWorkerOptions.workerSrc=WORKER;
+  // isEvalSupported:false = Schutz gegen CVE-2024-4367; disableRange: Teilabrufe bräuchten weitere CORS-Freigaben.
+  const oeffne=url=>{const t=pdfjsLib.getDocument({url,isEvalSupported:false,disableRange:true,disableAutoFetch:false});t.onProgress=p=>{if(p.total)$('wo').textContent='PDF wird geladen … '+Math.min(100,Math.round(p.loaded/p.total*100))+' %';};return t.promise;};
+  try{P.doc=await oeffne(Z.d.pdf_url);}
+  catch{ // Der Browser kann eine ältere Kopie ohne CORS-Freigabe gespeichert haben (7 Tage) → einmal mit neuer Adresse.
+    try{P.doc=await oeffne(Z.d.pdf_url+(Z.d.pdf_url.includes('?')?'&':'?')+'r2=1');}catch(e){console.warn('PDF:',e&&e.message);return zeigeFehler();}
+  }
+  await baueSeiten();leseTexte();
+}
+async function baueSeiten(){
+  const nr=++P.lauf,box=$('pdf'),merke=aktuelleSeite();
+  if(P.obs)P.obs.disconnect();
+  const erste=await P.doc.getPage(1);if(nr!==P.lauf)return;
+  const st=getComputedStyle(box);const w=Math.max(260,(box.clientWidth-parseFloat(st.paddingLeft)-parseFloat(st.paddingRight)))*P.zoom;
+  const v1=erste.getViewport({scale:1});
+  P.seiten=[];box.replaceChildren();
+  P.obs=new IntersectionObserver(es=>es.forEach(e=>{const i=+e.target.dataset.s-1;if(e.isIntersecting)maleSeite(i,nr);else raeume(i);}),{root:breit()?box:null,rootMargin:'900px 0px'});
+  for(let i=1;i<=P.doc.numPages;i++){
+    const el=h('div',{class:'seite','data-s':String(i),'aria-label':'Seite '+i});el.style.width=w+'px';el.style.height=w*v1.height/v1.width+'px';
+    box.append(el);P.seiten.push({el,w,fertig:false});P.obs.observe(el);
+  }
+  if(merke>1)P.seiten[merke-1].el.scrollIntoView({block:'start',behavior:'instant'});
+  marken();woBinIch();
+}
+async function maleSeite(i,nr){
+  const s=P.seiten[i];if(!s||s.fertig)return;s.fertig=true;
+  try{
+    const pg=await P.doc.getPage(i+1);if(nr!==P.lauf)return;
+    const v=pg.getViewport({scale:s.w/pg.getViewport({scale:1}).width});s.el.style.height=v.height+'px';
+    const dpr=Math.min(2,devicePixelRatio||1),c=h('canvas');c.width=Math.floor(v.width*dpr);c.height=Math.floor(v.height*dpr);
+    s.job=pg.render({canvasContext:c.getContext('2d'),viewport:v,transform:dpr===1?null:[dpr,0,0,dpr,0,0]});
+    s.el.prepend(c);s.canvas=c;await s.job.promise;
+    if(!s.tl){const tl=h('div',{class:'textLayer'});tl.style.setProperty('--scale-factor',v.scale);s.el.append(tl);s.tl=tl;await pdfjsLib.renderTextLayer({textContentSource:await pg.getTextContent(),container:tl,viewport:v,textDivs:[]}).promise;}
+  }catch(e){if(e&&e.name!=='RenderingCancelledException'){s.fertig=false;console.warn('Seite',i+1,e.message);}}
+}
+function raeume(i){const s=P.seiten[i];if(!s||!s.canvas)return;if(s.job)s.job.cancel();s.canvas.width=0;s.canvas.remove();s.canvas=null;s.fertig=false;}  // Speicher bei bilderreichen PDFs
+// Tag je Seite aus den Tagesüberschriften; Seiten mit mehr als zwei Überschriften (Übersicht) zählen nicht.
+async function leseTexte(){
+  const koepfe=Z.d.tage.filter(x=>x.typ==='tag').map(x=>({tag:x.tag,k:norm(x.abschnitt).toLowerCase()}));
+  const doc=P.doc;let akt='';
+  for(let i=1;i<=doc.numPages;i++){
+    let t='';try{const c=await(await doc.getPage(i)).getTextContent();t=norm(c.items.map(x=>x.str+(x.hasEOL?' ':'')).join(''));}catch{}
+    P.text[i-1]=t;const f=koepfe.filter(q=>t.toLowerCase().includes(q.k));
+    if(f.length&&f.length<=2) akt=f[f.length-1].tag;
+    P.tag[i-1]=akt;
+  }
+  woBinIch();
+}
+function aktuelleSeite(){if(!P.seiten.length)return 1;const b=$('pdf').getBoundingClientRect(),m=Math.max(b.top,0)+Math.min(b.height,innerHeight)*.35;let r=1;P.seiten.forEach((s,i)=>{if(s.el.getBoundingClientRect().top<=m)r=i+1;});return r;}
+function sichtbar(nr){const s=P.seiten[nr-1];if(!s)return '';const p=s.el.getBoundingClientRect(),b=$('pdf').getBoundingClientRect(),o=Math.max(p.top,b.top,0),u=Math.min(p.bottom,b.bottom,innerHeight);const z=y=>Math.max(0,Math.min(100,Math.round((y-p.top)/p.height*100)));return z(o)+'%-'+z(u)+'%';}
+function woBinIch(){if(!P.seiten.length)return;const n=aktuelleSeite(),t=P.tag[n-1];$('wo').textContent='Seite '+n+' von '+P.seiten.length+(t?' · Tag '+t:'');}
+const bereichZahl=b=>{const m=/(\d+)%?\s*[-–]\s*(\d+)/.exec(str(b));return m?[+m[1],+m[2]]:[0,8];};
+function marken(){
+  document.querySelectorAll('.marke,.band').forEach(x=>x.remove());const belegt={};
+  Z.eintraege.forEach((e,i)=>{const s=P.seiten[+e.seite-1];if(!s)return;const[a,b]=bereichZahl(e.bereich);
+    let y=e.art==='anmerkung_seite'?Math.min(a+2,95):(a+b)/2;(belegt[e.seite]=belegt[e.seite]||[]);while(belegt[e.seite].some(q=>Math.abs(q-y)<3))y+=3;belegt[e.seite].push(y);
+    const m=h('button',{class:'marke',type:'button',title:ART[e.art]||'Eintrag','aria-label':'Eintrag '+(i+1)+' anzeigen',onclick:()=>waehle(e.id,'liste')},i+1);m.style.top='calc('+Math.min(y,98)+'% - 12px)';s.el.append(m);
+    if(Z.aktiv===e.id){const d=h('div',{class:'band'});d.style.top=a+'%';d.style.height=Math.max(1,b-a)+'%';s.el.append(d);}
+  });
+}
+function waehle(id,ziel){
+  Z.aktiv=id;const e=Z.eintraege.find(x=>x.id===id);if(!e)return;let s=+e.seite||0;
+  if(!s&&e.alt){const i=P.text.findIndex(t=>t&&varianten(e.alt).some(v=>t.includes(v)));s=i+1;}
+  zeichneListe();marken();
+  if(ziel==='liste'){const x=document.querySelector('.eintrag.aktiv');if(x)x.scrollIntoView({block:'center'});}
+  else if(s&&P.seiten[s-1]){const el=P.seiten[s-1].el,p=$('pdf');const y=el.offsetTop+el.offsetHeight*bereichZahl(e.bereich)[0]/100-60;p.scrollTop=y;if(!breit())p.scrollIntoView();}
+  else toast('Für diesen Eintrag ist keine Seite hinterlegt.');
+}
+
+// ---------- Auswahl im PDF ----------
+function auswahlLesen(){
+  const s=getSelection();if(!s||s.isCollapsed||!s.rangeCount)return null;const text=s.toString();if(!norm(text))return null;
+  const r=s.getRangeAt(0),n=r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement,el=n&&n.closest('.seite');
+  if(!el||!$('pdf').contains(el))return null;
+  const q=[...r.getClientRects()].filter(x=>x.width>1&&x.height>1),p=el.getBoundingClientRect();if(!q.length)return null;
+  const z=y=>Math.max(0,Math.min(100,Math.round((y-p.top)/p.height*100)));
+  const o=Math.min(...q.map(x=>x.top)),u=Math.max(...q.map(x=>x.bottom));
+  return {text,seite:+el.dataset.s,bereich:z(o)+'%-'+z(u)+'%',anker:norm(text.split('\n').find(x=>x.trim())||'').slice(0,120),box:q[0]};
+}
+function auswahlKnoepfe(){
+  const a=$('auswahl');if(a)a.remove();if(Z.lesen||!breit())return;const w=auswahlLesen();if(!w)return;
+  const nimm=art=>{const alt=sucheLokal(w.text,'').alt;neuesFormular({art,alt,roh:w.text,neu:art==='korrektur'?alt:'',seite:w.seite,bereich:w.bereich,anker:w.anker});const x=$('auswahl');if(x)x.remove();getSelection().removeAllRanges();};
+  const b=h('div',{id:'auswahl',onmousedown:e=>e.preventDefault()},h('button',{type:'button',class:'haupt',onclick:()=>nimm('korrektur')},'Korrigieren'),h('button',{type:'button',onclick:()=>nimm('anmerkung_stelle')},'Anmerken'));
+  document.body.append(b);b.style.left=Math.max(8,Math.min(w.box.left,innerWidth-b.offsetWidth-8))+'px';b.style.top=Math.max(8,w.box.top-b.offsetHeight-8)+'px';
+}
+
+// ---------- Formular ----------
+const LEER=art=>({art:art||'korrektur',alt:'',roh:'',neu:'',text:'',tag:'',seite:'',bereich:'',anker:'',busy:false});
+const formVoll=()=>!!(Z.form&&(Z.form.alt.trim()||Z.form.neu.trim()||Z.form.text.trim()));
+function neuesFormular(w){
+  if(formVoll()&&!confirm('Du hast einen angefangenen Eintrag. Verwerfen und neu beginnen?'))return;
+  Z.form={...LEER(w.art),...w};Z.pruef=null;if(w.art==='anmerkung_seite')seiteUebernehmen();
+  zeichneFormular();if(w.alt)pruefe(true);
+  const f=$('formular');f.scrollIntoView({block:'nearest'});const x=f.querySelector(w.art==='korrektur'&&w.alt?'#f-neu':w.alt?'#f-text':'textarea');if(x)x.focus();
+}
+function seiteUebernehmen(){const n=aktuelleSeite(),b=sichtbar(n),t=P.text[n-1]||'';Object.assign(Z.form,{seite:P.seiten.length?n:'',bereich:b,tag:str(P.tag[n-1]),anker:t.slice(0,120)});}
+const cache=new Map();let prT,prNr=0;
+// Erst lokal im Kandidatentext suchen; der Server bestätigt nur, was lokal nicht mehrfach vorkommt (jeder Aufruf liest Sheets und WP).
+function pruefe(sofort){
+  clearTimeout(prT);const f=Z.form,nr=++prNr;
+  if(!f||!f.alt.trim()||!['korrektur','anmerkung_stelle'].includes(f.art)){Z.pruef=null;zeichnePruef();return;}
+  const l=sucheLokal(f.roh||f.alt,f.tag);
+  if(l.treffer==='mehrfach'){Z.pruef={...l,fest:true};zeichnePruef();return;}
+  if(f.art==='anmerkung_stelle'){Z.pruef={...l,fest:true};zeichnePruef();return;}   // Anmerkungen brauchen keine Bestätigung
+  const key=f.alt+'\u0000'+f.tag;
+  if(cache.has(key)){Z.pruef=cache.get(key);zeichnePruef();return;}
+  Z.pruef={treffer:'laeuft',tage:[]};zeichnePruef();
+  prT=setTimeout(async()=>{
+    try{const r=await sende('r2-pruefen',{alt:f.roh||f.alt,...(f.tag?{tag:f.tag}:{})});if(nr!==prNr)return;Z.pruef={treffer:r.treffer,tage:r.tage||[],alt:r.alt,fest:true};cache.set(key,Z.pruef);}
+    catch(e){if(nr!==prNr)return;if(['abgeschlossen','status_unzulaessig','token_abgelaufen','token_ungueltig'].includes(e.code))return sperre(e.code);Z.pruef={treffer:'fehler',tage:[],text:e.message};}
+    zeichnePruef();
+  },sofort?0:700);
+}
+function zeichnePruef(){
+  const b=$('pruef');if(!b)return knopfStand();const p=Z.pruef,f=Z.form;b.replaceChildren();
+  if(p){
+    const an=f.art==='anmerkung_stelle';
+    if(p.treffer==='laeuft')b.append(h('div',{class:'pr grau'},'Textstelle wird geprüft …'));
+    else if(p.treffer==='eindeutig')b.append(h('div',{class:'pr gut'},'Textstelle gefunden.'));
+    else if(p.treffer==='mehrfach'){
+      const tage=[...new Set(p.tage)];
+      dazu(b,h('div',{class:'pr gelb'},'Diese Stelle kommt mehrmals vor. '+(tage.length>1&&!f.tag?'Wähle den Tag oder markiere einen längeren Ausschnitt.':'Markiere einen längeren Ausschnitt.')));
+      if(tage.length>1||f.tag)dazu(b,h('label',{class:'f',htmlFor:'f-tag'},'Tag'),h('select',{id:'f-tag',onchange:e=>{f.tag=e.target.value;pruefe(true);}},h('option',{value:''},'Tag wählen'),[...new Set([...tage.map(String),...(f.tag?[String(f.tag)]:[])])].map(t=>h('option',{value:t,selected:String(f.tag)===t},'Tag '+t))));
+    }
+    else if(p.treffer==='keiner')dazu(b,h('div',{class:'pr rot'},an?'Im Text nicht wörtlich gefunden. Die Anmerkung kannst du trotzdem speichern.':'Im Text nicht gefunden. Markiere kürzer und nicht über Überschriften oder Fettdruck hinweg.'),an?'':h('div',{class:'reihe'},h('button',{type:'button',onclick:()=>{f.art='anmerkung_stelle';if(f.neu.trim()&&norm(f.neu)!==norm(f.alt)&&!f.text.trim())f.text='Gewünscht: „'+f.neu.trim()+'“';f.neu='';zeichneFormular();pruefe(true);}},'Als Anmerkung speichern')));
+    else dazu(b,h('div',{class:'pr rot'},p.text||'Prüfung nicht möglich.'),h('div',{class:'reihe'},h('button',{type:'button',onclick:()=>pruefe(true)},'Erneut prüfen')));
+  }
+  knopfStand();
+}
+function hindernis(){
+  const f=Z.form;if(f.busy)return 'Wird gespeichert …';
+  if([f.alt,f.neu,f.text].some(x=>x.length>MAX))return 'Höchstens '+MAX+' Zeichen je Feld.';
+  if(f.art==='korrektur'){if(!f.alt.trim())return 'Markiere zuerst eine Textstelle im PDF.';if(!f.neu.trim())return 'Gib den neuen Text an.';if(!Z.pruef||Z.pruef.treffer!=='eindeutig')return 'Die Textstelle muss eindeutig gefunden sein.';if(norm(f.neu)===Z.pruef.alt)return 'Ändere den neuen Text.';return '';}
+  if(f.art==='anmerkung_stelle'&&!f.alt.trim())return 'Markiere zuerst eine Textstelle im PDF.';
+  if(!f.text.trim())return 'Schreib deine Anmerkung.';
+  if(f.art==='anmerkung_seite'&&!f.seite)return 'Übernimm zuerst eine Seite.';
+  return '';
+}
+function knopfStand(){const k=$('f-los');if(!k)return;const g=hindernis();k.disabled=!!g;$('f-grund').textContent=g;}
+function zeichneFormular(){
+  const box=$('formular');if(!box)return;box.hidden=Z.lesen;if(Z.lesen)return;
+  if(!breit()&&Z.form.art!=='allgemein'&&!formVoll())Z.form=LEER('allgemein');
+  const f=Z.form,arten=['korrektur','anmerkung_stelle','anmerkung_seite','allgemein'];
+  const feld=(id,l,k,rows,ph)=>[h('label',{class:'f',htmlFor:id},l),h('textarea',{id,rows,value:f[k],placeholder:ph||'',oninput:e=>{f[k]=e.target.value;if(k==='alt'){f.roh='';f.tag='';f.seite='';f.bereich='';f.anker='';pruefe();}knopfStand();}})];
+  const art=ART[f.art];
+  fuelle(box,h('div',{class:'k'},h('h2',{},'Neuer Eintrag')),
+    h('div',{class:'arten nurbreit',role:'group','aria-label':'Art des Eintrags'},arten.map(a=>h('button',{type:'button','aria-pressed':String(f.art===a),onclick:()=>{f.art=a;if(a==='anmerkung_seite')seiteUebernehmen();if(a==='korrektur'&&f.alt&&!f.neu)f.neu=norm(f.alt);zeichneFormular();pruefe(true);}},ART[a]))),
+    ['korrektur','anmerkung_stelle'].includes(f.art)?[feld('f-alt','Textstelle im PDF','alt',3,'Text links im PDF markieren'),h('div',{id:'pruef','aria-live':'polite'})]:null,
+    f.art==='korrektur'?[feld('f-neu','So soll es heißen','neu',3),h('div',{class:'hint'},'Zum Streichen einen längeren Ausschnitt markieren und nur weglassen, was entfallen soll.')]:null,
+    f.art==='anmerkung_seite'?h('div',{class:'reihe'},h('span',{},f.seite?'Seite '+f.seite+(f.tag?' · Tag '+f.tag:''):'Keine Seite gewählt'),h('button',{type:'button',onclick:()=>{seiteUebernehmen();zeichneFormular();}},'Aktuelle Seite übernehmen')):null,
+    feld('f-text',f.art==='korrektur'?'Grund (freiwillig)':art,'text',f.art==='korrektur'?2:3),
+    h('div',{class:'reihe'},h('button',{id:'f-los',type:'button',class:'haupt',onclick:speichereFormular},'Eintrag speichern'),formVoll()&&h('button',{type:'button',onclick:()=>{Z.form=LEER(f.art);Z.pruef=null;zeichneFormular();}},'Leeren'),h('span',{id:'f-grund',class:'hint'})));
+  zeichnePruef();
+}
+async function speichere(e){
+  const sauber={};['art','alt','neu','text','tag','seite','bereich','anker'].forEach(k=>{if(str(e[k]).trim()!=='')sauber[k]=e[k];});
+  const r=await schreibe('r2-speichern',{eintrag:sauber});
+  if(!r.id)throw new Error('Speichern nicht bestätigt. Bitte lade die Seite neu.');
+  if(!Z.eintraege.some(x=>x.id===r.id))Z.eintraege.push({neu:'',text:'',alt:'',tag:'',seite:'',bereich:'',...sauber,id:r.id,status:e.art==='korrektur'?'vorgeschlagen':'offen'});
+  Z.aktiv=r.id;toast(r.vorhanden?'Dieser Eintrag war schon gespeichert.':'Gespeichert.');zeichneListe();zeichneFragen();marken();stand();return r;
+}
+async function speichereFormular(){
+  if(hindernis())return;const f=Z.form;f.busy=true;knopfStand();
+  const e={art:f.art,text:f.text.trim(),seite:f.seite,bereich:f.bereich,anker:f.anker,tag:f.tag};
+  if(f.art==='allgemein'){e.seite='';e.bereich='';e.anker='';e.tag='';}
+  if(f.art==='korrektur'){e.alt=Z.pruef.alt;e.neu=norm(f.neu);if(!e.tag&&Z.pruef.tage.length===1)e.tag=Z.pruef.tage[0];}
+  if(f.art==='anmerkung_stelle')e.alt=Z.pruef&&Z.pruef.treffer==='eindeutig'?Z.pruef.alt:norm(f.alt);
+  try{await speichere(e);if(Z.form===f)Z.form=LEER(f.art);Z.pruef=null;zeichneFormular();}
+  catch(x){f.busy=false;knopfStand();if(!Z.lesen)toast(x.message,true);}
+}
+async function loesche(e,k){
+  if(!confirm('Diesen Eintrag löschen?'))return;k.disabled=true;
+  try{await schreibe('r2-loeschen',{id:e.id});Z.eintraege=Z.eintraege.filter(x=>x.id!==e.id);toast('Gelöscht.');zeichneListe();zeichneNora();zeichneFragen();marken();stand();}
+  catch(x){k.disabled=false;if(!Z.lesen)toast(x.message,true);}
+}
+function inhalt(e){return [e.alt&&h('div',{class:e.art==='korrektur'?'alt':''},e.art==='korrektur'?e.alt:'„'+e.alt+'“'),e.neu&&h('div',{},e.neu),e.text&&h('div',{class:e.art==='korrektur'?'hint':''},e.text)];}
+function zeichneListe(){
+  const b=$('liste');if(!b)return;
+  fuelle(b,h('div',{class:'k'},h('h2',{},'Deine Einträge'),h('span',{class:'hint'},Z.eintraege.length)),
+    Z.eintraege.length?Z.eintraege.map((e,i)=>{const frei=['vorgeschlagen','offen'].includes(e.status);return h('div',{class:'eintrag'+(Z.aktiv===e.id?' aktiv':''),'data-id':e.id},
+      h('div',{class:'m'},h('span',{},(i+1)+' · '+(ART[e.art]||e.art)+(str(e.tag)?' · Tag '+e.tag:'')+(str(e.seite)?' · Seite '+e.seite:'')+(frei?'':' · in Bearbeitung')),
+        h('span',{},(e.seite||e.alt)&&h('button',{type:'button',class:'weg',onclick:()=>waehle(e.id,'pdf')},'Im PDF zeigen'),!Z.lesen&&frei&&h('button',{type:'button',class:'weg',onclick:ev=>loesche(e,ev.currentTarget)},'Löschen'))),inhalt(e));}):h('p',{class:'hint'},Z.lesen?'Keine Einträge.':'Noch keine Einträge. Markiere links eine Textstelle oder antworte Nora.'));
+}
+
+// ---------- Nora ----------
+const schonDa=v=>Z.eintraege.some(e=>e.art===v.art&&norm(e.alt)===norm(v.alt)&&norm(e.neu)===norm(v.neu)&&norm(e.text)===norm(v.text));
+const ablSchluessel=()=>'ww_r2_abgelehnt_'+str(Z.d&&Z.d.gueltig_bis);   // nur Vorschlag-Nummern, kein Token
+function merkeAblehnung(id){Z.abgelehnt.add(id);try{localStorage.setItem(ablSchluessel(),JSON.stringify([...Z.abgelehnt]));}catch{}}
+function zeichneNora(){
+  const b=$('verlauf');if(!b)return;
+  fuelle(b,...Z.verlauf.flatMap(m=>[h('div',{class:'msg '+(m.rolle==='assistant'?'nora':'ich')},m.text),...(m.vorschlaege||[]).map(vorschlag)]),...(Z.noraBusy?[h('div',{class:'msg nora hint',role:'status'},'Nora schreibt …')]:[]));
+  b.scrollTop=b.scrollHeight;
+  const e=$('n-eingabe');if(e)e.hidden=Z.lesen;const k=$('n-los');if(k)k.disabled=Z.noraBusy||(!Z.noraStart&&!$('n-text').value.trim());
+}
+function vorschlag(v){
+  const da=schonDa(v),ab=Z.abgelehnt.has(v.vorschlag_id);
+  return h('div',{class:'vor','data-v':v.vorschlag_id},h('div',{class:'hint'},'Vorschlag: '+(ART[v.art]||v.art)+(v.tag?' · Tag '+v.tag:'')),inhalt(v),
+    da?h('div',{class:'hint'},'Gespeichert'):ab?h('div',{class:'hint'},'Nicht übernommen'):Z.lesen?null:h('div',{class:'reihe'},
+      h('button',{type:'button',class:'haupt',onclick:async ev=>{const k=ev.currentTarget;k.disabled=true;try{await speichere(v);zeichneNora();}catch(x){k.disabled=false;if(!Z.lesen)toast(x.message,true);}}},'Speichern'),
+      ['korrektur','anmerkung_stelle','allgemein'].includes(v.art)&&h('button',{type:'button',onclick:()=>neuesFormular({art:v.art,alt:str(v.alt),neu:str(v.neu),text:str(v.text),tag:str(v.tag)})},'Bearbeiten'),
+      h('button',{type:'button',onclick:()=>{merkeAblehnung(v.vorschlag_id);zeichneNora();}},'Nicht übernehmen')));
+}
+async function frageNora(text){
+  if(Z.noraBusy||Z.lesen)return;Z.noraBusy=true;Z.noraStart=false;$('n-fehler').replaceChildren();
+  if(text)Z.verlauf.push({rolle:'user',text,vorschlaege:[]});zeichneNora();
+  try{const r=await sende('r2-nora',{nachricht:text,version:Z.version});Z.version=r.version;Z.verlauf.push({rolle:'assistant',text:str(r.antwort),vorschlaege:r.vorschlaege||[]});}
+  catch(e){
+    if(text){Z.verlauf.pop();const t=$('n-text');if(t&&!t.value)t.value=text;}else Z.noraStart=true;   // c speichert die Nachricht erst mit der Antwort
+    if(['abgeschlossen','status_unzulaessig','token_abgelaufen','token_ungueltig'].includes(e.code)){Z.noraBusy=false;return sperre(e.code);}
+    const neu=['verlauf_veraltet','netz'].includes(e.code);
+    fuelle($('n-fehler'),h('div',{class:'pr rot',role:'alert'},e.code==='netz'?'Nora war nicht erreichbar. Lade die Seite neu, um zu sehen, ob deine Nachricht angekommen ist.':e.message),h('div',{class:'reihe'},neu?h('button',{type:'button',onclick:()=>location.reload()},'Seite neu laden'):Z.noraStart?h('button',{type:'button',onclick:()=>frageNora('')},'Gespräch starten'):null));
+  }
+  Z.noraBusy=false;zeichneNora();
+}
+function zeichneFragen(){
+  const b=$('fragen');if(!b)return;const fr=Array.isArray(Z.d.fragen)?Z.d.fragen:[];b.hidden=!fr.length;if(!fr.length)return;
+  const da=new Set(Z.eintraege.map(e=>(/^Frage\s+(\d+)\s*:/.exec(e.text)||[])[1]).filter(Boolean));
+  const auf=b.querySelector('details')&&b.querySelector('details').open;
+  fuelle(b,h('details',{open:!!auf},h('summary',{},'Offene Fragen: '+fr.filter(f=>!da.has(String(f.nr))).length+' von '+fr.length),h('ul',{},fr.map(f=>h('li',{class:da.has(String(f.nr))?'hint':''},'Frage '+f.nr+(f.tag?' (Tag '+f.tag+')':'')+': '+str(f.frage)+(da.has(String(f.nr))?' – beantwortet':''))))));
+}
+
+// ---------- Abschluss ----------
+function abschluss(){
+  const n=Z.eintraege.length,offV=Z.verlauf.flatMap(m=>m.vorschlaege||[]).filter(v=>!schonDa(v)&&!Z.abgelehnt.has(v.vorschlag_id)).length;
+  const d=h('dialog',{'aria-labelledby':'d-t'},h('h2',{id:'d-t'},'Rückmeldung abschließen?'),
+    h('p',{},'Du sendest '+n+(n===1?' Eintrag':' Einträge')+'. Danach kannst du nichts mehr ändern.'),
+    offV?h('p',{class:'pr gelb'},offV+(offV===1?' Vorschlag von Nora ist':' Vorschläge von Nora sind')+' nicht gespeichert und '+(offV===1?'wird':'werden')+' nicht gesendet.'):null,
+    formVoll()?h('p',{class:'pr gelb'},'Dein angefangener Eintrag ist nicht gespeichert und wird nicht gesendet.'):null,
+    h('div',{class:'reihe'},h('button',{type:'button',class:'haupt',onclick:async ev=>{const k=ev.currentTarget;k.disabled=true;k.textContent='Wird gesendet …';try{await schreibe('r2-abschliessen',{});d.close();Z.form=LEER();sperre('abgeschlossen');}catch(x){if(Z.lesen){d.close();return;}k.disabled=false;k.textContent='Abschließen und senden';toast(x.message,true);}}},'Abschließen und senden'),h('button',{type:'button',onclick:()=>d.close()},'Weiter bearbeiten')));
+  d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
+}
+
+// ---------- Aufbau ----------
+function seite(titel,text,knopf){fuelle($('app'),h('div',{class:'blatt',role:'alert'},h('h1',{},titel),h('p',{},text),knopf||null));}
+function zeichneLeiste(){
+  const b=$('sperrleiste');b.hidden=!Z.lesen;if(!Z.lesen)return;const t=TEXTE[Z.sperrCode]||TEXTE.status_unzulaessig;b.textContent=t[0]+'. '+t[1];
+}
+function zeichneAlles(){zeichneLeiste();$('schluss').hidden=Z.lesen;zeichneFormular();zeichneListe();zeichneNora();zeichneFragen();marken();stand();const a=$('auswahl');if(a)a.remove();}
+function baue(){
+  const d=Z.d,bis=new Date(d.gueltig_bis);
+  fuelle($('app'),
+    h('header',{},h('div',{class:'t'},h('h1',{},d.reise_titel||'Deine Reise'),h('div',{class:'hint'},'Entwurf zur Abstimmung'+(isNaN(bis)?'':' · Link gültig bis '+bis.toLocaleDateString('de-DE')))),h('div',{class:'reihe',style:'margin:0'},h('span',{id:'stand',role:'status'}),h('button',{id:'schluss',type:'button',class:'haupt',onclick:abschluss},'Abschließen und senden'))),
+    h('div',{id:'sperrleiste',class:'leiste',role:'status',hidden:true}),
+    h('div',{id:'schmal',class:'leiste'},'Zum Korrigieren brauchst du einen Computer oder ein Tablet im Querformat. Hier kannst du lesen und allgemeine Anmerkungen schreiben. ',h('a',{href:'mailto:?subject='+encodeURIComponent('Mein Link zur Reise-Abstimmung')+'&body='+encodeURIComponent(location.href)},'Link an mich selbst mailen')),
+    h('main',{},
+      h('div',{id:'links'},h('div',{id:'pdfkopf'},h('span',{id:'wo',class:'wo'},'PDF wird geladen …'),h('button',{type:'button','aria-label':'Verkleinern',onclick:()=>zoom(-.25)},'−'),h('button',{type:'button','aria-label':'Vergrößern',onclick:()=>zoom(.25)},'+')),h('div',{id:'pdf',tabIndex:0,'aria-label':'PDF deiner Reise'})),
+      h('div',{id:'rechts'},
+        h('section',{class:'nurbreit'},h('div',{class:'k'},h('h2',{},'Nora'),h('span',{class:'hint'},'Nora ist eine KI')),h('div',{id:'fragen'}),h('div',{id:'verlauf',tabIndex:0,'aria-label':'Gespräch mit Nora'}),h('div',{id:'n-fehler'}),
+          h('div',{id:'n-eingabe'},h('label',{class:'f',htmlFor:'n-text'},'Deine Antwort'),h('textarea',{id:'n-text',rows:3,maxLength:MAX_NORA,oninput:()=>{$('n-los').disabled=Z.noraBusy||!$('n-text').value.trim();},onkeydown:e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('n-los').click();}}),h('div',{class:'reihe'},h('button',{id:'n-los',type:'button',class:'haupt',disabled:true,onclick:()=>{const t=$('n-text').value.trim();if(!t||Z.noraBusy)return;$('n-text').value='';frageNora(t);}},'Senden'),h('span',{class:'hint'},'Vorschläge gelten erst, wenn du sie speicherst.')))),
+        h('section',{id:'formular'}),h('section',{id:'liste'}))));
+  let sT;$('pdf').addEventListener('scroll',()=>{clearTimeout(sT);sT=setTimeout(woBinIch,80);const a=$('auswahl');if(a)a.remove();});
+  $('pdf').addEventListener('mouseup',()=>setTimeout(auswahlKnoepfe,0));$('pdf').addEventListener('touchend',()=>setTimeout(auswahlKnoepfe,300));$('pdf').addEventListener('keyup',auswahlKnoepfe);
+  document.addEventListener('mousedown',e=>{const a=$('auswahl');if(a&&!a.contains(e.target))a.remove();});
+  let rT,b0=innerWidth;addEventListener('resize',()=>{if(innerWidth===b0)return;b0=innerWidth;clearTimeout(rT);rT=setTimeout(()=>{if(P.doc)baueSeiten();zeichneFormular();starteNora();},250);});
+}
+function zoom(d){P.zoom=Math.max(.5,Math.min(2.5,P.zoom+d));if(P.doc)baueSeiten();}
+function starteNora(){if(!Z.lesen&&breit()&&!Z.verlauf.length&&!Z.noraBusy&&!Z.noraGestartet){Z.noraGestartet=true;frageNora('');}}
+async function start(){
+  if(!/^[0-9a-f]{64}$/i.test(TOKEN))return seite(...TEXTE.token_ungueltig);
+  fuelle($('app'),h('div',{class:'blatt',role:'status'},'Deine Reise wird geladen …'));
+  let d;try{d=await sende('r2-init',{});}
+  catch(e){const t=TEXTE[e.code];return t?seite(t[0],t[1]):seite('Die Seite lässt sich gerade nicht laden',e.message,h('button',{type:'button',class:'haupt',onclick:start},'Erneut versuchen'));}
+  d.tage=Array.isArray(d.tage)?d.tage:[];Z.d=d;Z.eintraege=(d.eintraege||[]).slice();Z.verlauf=(d.verlauf||[]).slice();Z.version=Number(d.version)||0;
+  Z.lesen=!!d.abgeschlossen||d.schreibbar===false;Z.sperrCode=d.abgeschlossen?'abgeschlossen':'status_unzulaessig';Z.form=LEER();
+  try{Z.abgelehnt=new Set(JSON.parse(localStorage.getItem(ablSchluessel())||'[]'));}catch{}
+  document.title=(d.reise_titel||'Deine Reise')+' – Whispered Ways';
+  baue();zeichneAlles();ladePdf();starteNora();
+}
+addEventListener('beforeunload',e=>{if(!Z.lesen&&(offen||formVoll()||($('n-text')&&$('n-text').value.trim()))){e.preventDefault();e.returnValue='';}});
+start();
+})();
+</script>
+</body>
+</html>

@@ -1,2 +1,6 @@
 /*
   X-Robots-Tag: noindex, nofollow
+
+/abstimmung/*
+  Referrer-Policy: no-referrer
+  Cache-Control: no-cache
