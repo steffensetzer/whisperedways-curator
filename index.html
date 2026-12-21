@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.36.0 (Niri, Runde 2)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.36.1 (Niri, Runde 2)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -2334,6 +2334,9 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
   const[busy,setBusy]=useState('');
   const[msg,setMsg]=useState(null);
   const[vorschau,setVorschau]=useState(false);
+  // v0.36.1 (Steffen 2026-12-21): Bereiche auf-/zuklappbar wie im Login-Profil; zuerst nur „Name und Kontakt“ offen.
+  const[auf,setAuf]=useState({name:true});
+  const klapp=k=>({open:!!auf[k],onToggle:()=>setAuf(a=>({...a,[k]:!a[k]}))});
   const lauf=useRef(0);                           // verwirft Antworten einer früheren Auswahl
   const diff=useMemo(()=>orig&&form?niriDiff(orig,form):{},[orig,form]);
   const geaendert=Object.keys(diff).length>0;
@@ -2406,6 +2409,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
       if(!r.whisperer_id) throw new Error('Antwort ohne whisperer_id — Liste neu laden und prüfen, ob die Zeile angelegt wurde.');
       const wid=r.whisperer_id;
       // Zeile sofort zeigen; ein zweites Lesen des ganzen Tabs entfällt (Lesekontingent, Übergabe c §8).
+      setSuche('');setStatusFilter('');
       setListe(l=>[{whisperer_id:wid,vorname:b.vorname||'',nachname:b.nachname||'',email:(b.email||'').toLowerCase(),status:'interessent',user_id:''},...(l||[])]);
       setBusy('');await oeffne(wid);setMsg({kind:'ok',text:'Whisperer angelegt: '+wid+'. Nächster Schritt: Niri-Link erzeugen.'});
     }catch(e){
@@ -2452,8 +2456,10 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
   const regionLabel=c=>{const o=(regionenOpts||[]).find(r=>(r.value||r)===c);return o?(o.label||o):c;};
   const knopf=(label,onClick,aus,art,titel)=><button type="button" onClick={onClick} disabled={aus} title={titel||undefined} style={{padding:'8px 16px',borderRadius:8,fontSize:13,fontWeight:600,fontFamily:'inherit',cursor:aus?'not-allowed':'pointer',opacity:aus?0.5:1,border:'2px solid '+(art==='coral'?'var(--coral)':'var(--sage)'),background:art==='voll'?'var(--sage)':'var(--white)',color:art==='voll'?'var(--white)':art==='coral'?'var(--coral)':'var(--sage-dark)'}}>{label}</button>;
   const kasten={border:'1px solid #E0D9CF',borderRadius:8,padding:'14px 16px',background:'var(--white)',marginBottom:16};
-  const q=suche.trim().toLowerCase();
-  const treffer=(liste||[]).filter(p=>(!statusFilter||p.status===statusFilter)&&(!q||[p.vorname,p.nachname,p.email,p.whisperer_id].join(' ').toLowerCase().includes(q)));
+  // v0.36.1: Suche/Filter schließt das offene Profil, wenn es nicht mehr in der Trefferliste steht. Ungespeichertes bleibt offen.
+  const passt=(p,qq,sf)=>(!sf||p.status===sf)&&(!qq.trim()||[p.vorname,p.nachname,p.email,p.whisperer_id].join(' ').toLowerCase().includes(qq.trim().toLowerCase()));
+  const filtere=(qq,sf)=>{setSuche(qq);setStatusFilter(sf);if(zeile&&!geaendert&&!beschaeftigt&&!passt(zeile,qq,sf)){leeren();setWahl('');setMsg(null);setFrage(null);}};
+  const treffer=(liste||[]).filter(p=>passt(p,suche,statusFilter));
   const linkGrund=['interessent','niri_laeuft'].includes(status)?'':'Niri-Link nur bei „Interessent“ oder „Niri läuft“.';
   // e-D301: Status → entwurf nur aus profil_eingereicht/entwurf; WF-NIRI v1.0.3 lehnt sonst mit 409 ab.
   const speicherGrund=['interessent','niri_laeuft'].includes(status)?'Speichern ist erst möglich, wenn der Whisperer sein Profil über Niri eingereicht hat.':status==='zurueckgezogen'?'Profil ist zurückgezogen.':'';
@@ -2483,8 +2489,8 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
 
     <div style={kasten}>
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}}>
-        <input aria-label="Whisperer suchen" style={{...iStyle,flex:'1 1 200px',width:'auto'}} placeholder="Name, E-Mail oder ID" value={suche} onChange={e=>setSuche(e.target.value)}/>
-        <select aria-label="Status filtern" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} style={{...iStyle,width:'auto'}}><option value="">Alle Status</option>{Object.keys(NIRI_STATUS).map(k=><option key={k} value={k}>{NIRI_STATUS[k].label}</option>)}</select>
+        <input aria-label="Whisperer suchen" style={{...iStyle,flex:'1 1 200px',width:'auto'}} placeholder="Name, E-Mail oder ID" value={suche} onChange={e=>filtere(e.target.value,statusFilter)} onKeyDown={e=>{if(e.key==='Enter'&&treffer.length===1&&treffer[0].whisperer_id!==wahl&&!beschaeftigt)mitRueckfrage(()=>oeffne(treffer[0].whisperer_id));}}/>
+        <select aria-label="Status filtern" value={statusFilter} onChange={e=>filtere(suche,e.target.value)} style={{...iStyle,width:'auto'}}><option value="">Alle Status</option>{Object.keys(NIRI_STATUS).map(k=><option key={k} value={k}>{NIRI_STATUS[k].label}</option>)}</select>
         {knopf(busy==='liste'?'Lädt …':'Neu laden',ladeListe,beschaeftigt)}
         {knopf('Whisperer anlegen',()=>mitRueckfrage(()=>{leeren();setWahl('');setFrage(null);setMsg(null);setDublette('');setNeu({vorname:'',nachname:'',email:'',telefon:'',interessent_nachricht:''});}),beschaeftigt,'voll')}
       </div>
@@ -2493,9 +2499,10 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
         {liste!==null&&treffer.length===0&&<div style={{padding:10,fontSize:13,color:'#888'}}>Kein Profil gefunden.</div>}
         {treffer.map(p=>{const on=p.whisperer_id===wahl;return <button type="button" key={p.whisperer_id} data-wid={p.whisperer_id} disabled={beschaeftigt} aria-pressed={on} onClick={()=>{if(!on)mitRueckfrage(()=>oeffne(p.whisperer_id));}} style={{display:'flex',width:'100%',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap',padding:'8px 10px',border:'none',borderBottom:'1px solid #F0F0F0',background:on?'var(--beige)':'var(--white)',fontFamily:'inherit',fontSize:13,textAlign:'left',color:'var(--anthrazit)',cursor:beschaeftigt?'wait':'pointer'}}>
           <span><strong>{[p.vorname,p.nachname].filter(Boolean).join(' ')||'(ohne Namen)'}</strong> <span style={{color:'#777'}}>{p.email||'(keine E-Mail)'}</span></span>
-          <span style={{display:'inline-flex',alignItems:'center',gap:8}}><span style={{fontSize:11,color:'#888'}}>{p.whisperer_id}{p.user_id?' · '+p.user_id:''}</span><NiriStatus status={p.status}/></span>
+          <span style={{display:'inline-flex',alignItems:'center',gap:8}}><span style={{fontSize:11,color:'#888'}}>{p.whisperer_id}{p.user_id?' · '+p.user_id:''}</span><NiriStatus status={p.status}/><span style={{fontSize:12,fontWeight:700,color:'var(--sage-dark)',minWidth:62,textAlign:'right'}}>{on?'geöffnet':'Öffnen ›'}</span></span>
         </button>;})}
       </div>
+      {!zeile&&!neu&&treffer.length>0&&<div data-niri="hinweis" style={{fontSize:13,color:'#666',marginTop:8}}>Zeile anklicken, um das Profil zu öffnen.{treffer.length===1?' Oder Eingabetaste im Suchfeld.':''}</div>}
     </div>
 
     {frage&&<div role="alertdialog" style={{...kasten,borderColor:'var(--coral)',background:'#FFF7F3'}}>
@@ -2541,7 +2548,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
     {zeile&&form&&<div data-niri="formular">
       {speicherGrund&&<div style={{...kasten,background:'var(--yellow)',color:'#7A5A00',fontSize:13}}>{speicherGrund}</div>}
       <fieldset disabled={!!speicherGrund||beschaeftigt} style={{border:'none',padding:0,margin:0,minWidth:0}}>
-        <Section title="Name und Kontakt" icon="📋">
+        <Section title="Name und Kontakt" icon="📋" {...klapp('name')}>
           <div className="field-row" style={reihe}>
             <Field label="Vorname" half><TI value={form.vorname} onChange={v=>set('vorname',v)}/></Field>
             <Field label="Nachname" half><TI value={form.nachname} onChange={v=>set('nachname',v)}/></Field>
@@ -2559,7 +2566,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
             <Field label="Wohnort öffentlich zeigen?" half><Radio name="niri-wohn" options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={form.wohnsitz_oeffentlich?'ja':'nein'} onChange={v=>set('wohnsitz_oeffentlich',v==='ja')}/></Field>
           </div>
         </Section>
-        <Section title="Öffentliches Profil" icon="🌍">
+        <Section title="Öffentliches Profil" icon="🌍" {...klapp('oeff')}>
           <Field label="Leitsatz" badge="PFLICHT" hint="An Reisende gerichtet"><TI value={form.leitsatz} onChange={v=>set('leitsatz',v)}/><NiriZaehler text={form.leitsatz} max={150}/></Field>
           <Field label="Kurz-Bio" badge="PFLICHT" hint="Ich-Form"><TA rows={6} value={form.kurz_bio} onChange={v=>set('kurz_bio',v)}/><NiriZaehler text={form.kurz_bio} max={500}/></Field>
           <Field label="Kurztext Reise" badge="PFLICHT" hint="1–2 Sätze für Reiseseite und PDF, dritte Person mit Anzeigename"><TA rows={3} value={form.kurztext_reise} onChange={v=>set('kurztext_reise',v)}/></Field>
@@ -2574,7 +2581,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
           <div className="field-row" style={reihe}>{NIRI_KANAELE.map(([k,l])=><Field key={k} label={l} badge="OPTIONAL" half><TI placeholder="https://" value={form[k]} onChange={v=>set(k,v)}/>{!niriUrlOk(form[k].trim())&&<div style={{fontSize:12,color:'var(--red)'}}>Vollständige Adresse mit https:// angeben.</div>}</Field>)}</div>
           {profil.social_media&&<div style={{fontSize:12,color:'#777'}}>Altes Feld „Social Media“ (bleibt unverändert): {String(profil.social_media)}</div>}
         </Section>
-        <Section title="Fotos und Rechte" icon="📷">
+        <Section title="Fotos und Rechte" icon="📷" {...klapp('fotos')}>
           <Field label="Profilfotos" badge="PFLICHT" hint="1–3 Fotos, das erste ist das Hauptfoto">
             {mock?<div style={{fontSize:12,color:'#7A5A00',background:'var(--yellow)',padding:'4px 8px',borderRadius:4,marginBottom:8}}>Mock-Modus: Upload ist abgeschaltet, Reihenfolge und Entfernen sind testbar.</div>:null}
             <ProfilfotoUploader value={form.fotos} max={3} disabled={!!speicherGrund||beschaeftigt} uploadFn={mock?async()=>{throw new Error('Upload im Mock-Modus abgeschaltet');}:uploadFn} onChange={v=>setForm(f=>({...f,fotos:v,rechte:niriRechteFuer(v,f.rechte)}))}/>
@@ -2585,20 +2592,20 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
             <label style={{fontSize:13,display:'flex',gap:6,alignItems:'center',marginBottom:12}}><input type="checkbox" checked={r.nutzung_website_und_reiseprogramme===true} onChange={e=>setRecht(i,'nutzung_website_und_reiseprogramme',e.target.checked)}/> Nutzung für Website und Reiseprogramme bestätigt</label>
           </div>)}
         </Section>
-        <Section title="Regionen" icon="🗺️">
+        <Section title="Regionen" icon="🗺️" {...klapp('reg')}>
           <Field label="Regionen und Länder" badge="PFLICHT"><MC options={regionenOpts} value={form.regionen} onChange={setRegionen} columns={3}/></Field>
           {fremdeRegionen.length>0&&<div style={{fontSize:13,marginBottom:12}}>Nicht in der Auswahlliste: {fremdeRegionen.map(r=><span key={r} style={{display:'inline-flex',gap:6,alignItems:'center',background:'var(--sage-light)',borderRadius:12,padding:'2px 10px',marginRight:6}}>{r}<button type="button" aria-label={r+' entfernen'} onClick={()=>setRegionen(form.regionen.filter(x=>x!==r))} style={{border:'none',background:'none',cursor:'pointer',fontSize:14}}>×</button></span>)}</div>}
           {form.regionen.map(r=><Field key={r} label={'Insider-Tiefe: '+regionLabel(r)}><NiriRegler labels={NIRI_TIEFE} value={form.insider_tiefe[r]} onChange={v=>set('insider_tiefe',{...form.insider_tiefe,[r]:v})}/>
             <div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:8}}>{[['reisen','Anzahl Reisen'],['zuletzt','Zuletzt (Jahr)'],['wochen','Wochen gesamt']].map(([k,l])=><label key={k} style={{fontSize:12,color:'#666'}}>{l}<input inputMode="numeric" data-niri-erf={r+'.'+k} style={{...iStyle,width:110,display:'block',marginTop:2}} value={niriStr(niriObj(form.erfahrung[r])[k])} onChange={e=>setErf(r,k,e.target.value)}/></label>)}</div>
           </Field>)}
         </Section>
-        <Section title="Reisestil" icon="🎯">
+        <Section title="Reisestil" icon="🎯" {...klapp('stil')}>
           <Field label="Planungsintensität" badge="PFLICHT"><NiriRegler labels={NIRI_PLANUNG} value={form.pre_curation} onChange={v=>set('pre_curation',String(v))}/></Field>
           <Field label="Programmdichte" badge="PFLICHT"><NiriRegler labels={NIRI_DICHTE} value={form.programm_dichte} onChange={v=>set('programm_dichte',String(v))}/></Field>
           <Field label="Komfort-Bandbreite" badge="PFLICHT"><MC options={[...NIRI_KOMFORT,...form.komfort.filter(x=>!NIRI_KOMFORT.includes(x))]} value={form.komfort} onChange={v=>set('komfort',v)} columns={3}/></Field>
           <Field label="Begleitet auch Reisen?" hint="Intern, nicht öffentlich"><Radio name="niri-begl" options={[{value:'ja',label:'Ja'},{value:'nein',label:'Nein'}]} value={form.begleitung_aktiv?'ja':'nein'} onChange={v=>set('begleitung_aktiv',v==='ja')}/></Field>
         </Section>
-        <Section title="Offenlegung" icon="🔎">
+        <Section title="Offenlegung" icon="🔎" {...klapp('off')}>
           <Field label="Beziehung zu Anbietern in eigenen Reisen?" badge="PFLICHT"><Radio name="niri-anb" options={[{value:'keine',label:'Keine'},{value:'ja',label:'Ja'}]} value={['keine','ja'].includes(form.offenlegung.anbieter_beziehung)?form.offenlegung.anbieter_beziehung:''} onChange={v=>setOff('anbieter_beziehung',v)}/></Field>
           <Field label="Erläuterung zur Beziehung" badge={form.offenlegung.anbieter_beziehung==='ja'?'PFLICHT':'OPTIONAL'}><TA rows={2} value={niriStr(form.offenlegung.anbieter_text)} onChange={v=>setOff('anbieter_text',v)}/></Field>
           <Field label="Reisen selbst bezahlt?" badge="PFLICHT"><Radio name="niri-bez" options={[{value:'ja',label:'Ja'},{value:'teilweise',label:'Teilweise'},{value:'nein',label:'Nein'}]} value={['ja','teilweise','nein'].includes(form.offenlegung.selbst_bezahlt)?form.offenlegung.selbst_bezahlt:''} onChange={v=>setOff('selbst_bezahlt',v)}/></Field>
@@ -2615,6 +2622,8 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
           {knopf(busy==='pub'?'Wird veröffentlicht …':'Profil veröffentlichen',()=>setFrage({text:'Profilseite für „'+niriAnzeigename(form)+'“ veröffentlichen? Danach ist sie unter /whisperer/'+(form.slug||'<slug>')+'/ öffentlich.',ja:'Veröffentlichen',tun:veroeffentlichen}),beschaeftigt||!!pubGrund,'coral',pubGrund)}
           <span style={{fontSize:12,color:'#777'}}>{geaendert?Object.keys(diff).length+' Felder geändert, nicht gespeichert':pubGrund}</span>
         </div>
+        {msg&&<div aria-hidden="true" data-niri-unten={msg.kind} style={{marginTop:10,padding:'8px 12px',borderRadius:6,fontSize:13,background:mf.bg,border:'1px solid '+mf.b,color:mf.fg}}>{msg.text}</div>}
+        {frage&&<div style={{marginTop:10,padding:'10px 12px',borderRadius:6,border:'1px solid var(--coral)',background:'#FFF7F3',fontSize:13}} data-niri-frage-unten="1">Rückfrage siehe oben unter der Liste.</div>}
       </div>
     </div>}
     {vorschau&&form&&<NiriVorschau form={form} regionLabel={regionLabel} onClose={()=>setVorschau(false)}/>}
@@ -5843,7 +5852,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.36.0 (Niri, Runde 2)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.36.1 (Niri, Runde 2)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
