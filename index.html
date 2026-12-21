@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Whispered Ways — Whisperer Onboarding v0.37.0 (Niri, Runde 2)</title>
+<title>Whispered Ways — Whisperer Onboarding v0.38.0 (Niri, Runde 2)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
@@ -610,11 +610,20 @@ function toEmbedUrl(url){
   return url;
 }
 
+// v0.38.0: Foto mit Ladezustand. bild = {src} | {laeuft:true} | {err,nochmal}
+function FotoBild({bild,alt,style,klein}){
+  if(bild.src) return <img src={bild.src} alt={alt} style={style} onError={e=>{e.target.style.opacity=0.3;}}/>;
+  return <div role={bild.err?'alert':undefined} data-foto={bild.err?'fehler':'laedt'} style={{...style,boxSizing:'border-box',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',gap:6,padding:6,fontSize:11,lineHeight:1.3,overflow:'hidden',background:'#EEE',color:bild.err?'#B71C1C':'#777'}}>
+    <span>{bild.err||'Foto lädt …'}</span>
+    {bild.err&&bild.nochmal&&!klein&&<span role="button" tabIndex={0} onClick={bild.nochmal} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();bild.nochmal();}}} style={{textDecoration:'underline',cursor:'pointer',color:'var(--sage-dark)',fontWeight:700}}>Erneut laden</span>}
+  </div>;
+}
+
 // ===================== v0.14.5: PROFILFOTO-UPLOADER =====================
 // Drag-&-Drop + File-Picker, max N Fotos. Index 0 = Hauptfoto. Reihenfolge per ↑/↓.
 // Props: value (string[]), onChange ((string[])=>void), uploadFn ((blob,filename)=>Promise<url>), max=3, disabled=false.
 // Datenmodell unverändert: profilfoto_urls bleibt string[] (Drive-Links + ggf. Alt-URLs).
-function ProfilfotoUploader({value=[],onChange,uploadFn,max=3,disabled=false}){
+function ProfilfotoUploader({value=[],onChange,uploadFn,max=3,disabled=false,bildFn}){
   const[uploading,setUploading]=useState(0);
   const[err,setErr]=useState('');
   const[dragOver,setDragOver]=useState(false);
@@ -680,7 +689,7 @@ function ProfilfotoUploader({value=[],onChange,uploadFn,max=3,disabled=false}){
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill, minmax(140px, 1fr))',gap:10,marginBottom:10}}>
       {urls.map((u,i)=><div key={i} style={{position:'relative',background:'var(--white)',border:'1px solid #D0D0D0',borderRadius:6,overflow:'hidden'}}>
         <div style={{paddingTop:'100%',position:'relative',background:'#EEE'}}>
-          <img src={toEmbedUrl(u)} alt={'Profilfoto '+(i+1)} style={{position:'absolute',top:0,left:0,width:'100%',height:'100%',objectFit:'cover'}} onError={e=>{e.target.style.opacity=0.3;}}/>
+          <FotoBild bild={bildFn?bildFn(u):{src:toEmbedUrl(u)}} alt={'Profilfoto '+(i+1)} style={{position:'absolute',top:0,left:0,width:'100%',height:'100%',objectFit:'cover'}}/>
           {i===0&&<div style={{position:'absolute',top:6,left:6,background:'var(--coral)',color:'#fff',fontSize:10,fontWeight:700,padding:'2px 6px',borderRadius:3}}>Hauptfoto</div>}
         </div>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'4px 6px',gap:4}}>
@@ -2138,6 +2147,9 @@ const NIRI_FEHLER={
   email_vorhanden:'Zu dieser E-Mail gibt es schon ein Profil.',
   status_unzulaessig:'In diesem Status nicht möglich.',
   feld_ungueltig:'Ein Feld hat einen ungültigen Wert.',
+  foto_unbekannt:'Das Foto gehört nicht zu diesem Profil.',
+  foto_typ:'Die Datei ist kein JPEG oder PNG.',
+  foto_nicht_lesbar:'Das Foto konnte nicht geladen werden.',
   sheets_nicht_erreichbar:'Google Sheets ist gerade nicht erreichbar.',
   technischer_fehler:'Technischer Fehler im Workflow (an WF2 gemeldet).',
   nicht_umgesetzt:'Noch nicht umgesetzt: Profilseiten folgen mit Aufgabe 18.'
@@ -2287,7 +2299,7 @@ function NiriRegler({labels,value,onChange}){
 function NiriZaehler({text,max}){const n=niriStr(text).trim().length;return <div style={{fontSize:11,textAlign:'right',color:n>max?'var(--red)':'#888'}}>{n} / {max}</div>;}
 
 // Vorschau aus dem Formularstand. Nie enthalten: whisperer_id, E-Mail, Telefon, Nachricht, Status, Begleitung, nicht freigegebener Wohnort.
-function NiriVorschau({form,regionLabel,onClose}){
+function NiriVorschau({form,regionLabel,onClose,bildFn}){
   const zeile=(l,v)=>v?<div style={{marginBottom:8}}><div style={{fontSize:11,color:'var(--sage-dark)',fontWeight:700}}>{l}</div><div style={{fontSize:14,lineHeight:1.5,whiteSpace:'pre-wrap'}}>{v}</div></div>:null;
   const kan=NIRI_KANAELE.filter(([k])=>form[k].trim()&&niriUrlOk(form[k].trim()));
   return <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:1000,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
@@ -2299,7 +2311,7 @@ function NiriVorschau({form,regionLabel,onClose}){
       <div style={{padding:20}}>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:26,color:'var(--sage-dark)',fontWeight:700}}>{niriAnzeigename(form)||'(kein Anzeigename)'}</div>
         {form.leitsatz.trim()&&<div style={{fontSize:16,color:'var(--anthrazit)',margin:'4px 0 14px'}}>{form.leitsatz}</div>}
-        {form.fotos.length>0&&<div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>{form.fotos.map((u,i)=><img key={i} src={toEmbedUrl(u)} alt={'Foto '+(i+1)} style={{width:i===0?200:120,height:i===0?200:120,objectFit:'cover',borderRadius:8,background:'#EEE'}}/>)}</div>}
+        {form.fotos.length>0&&<div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>{form.fotos.map((u,i)=><FotoBild key={i} bild={bildFn(u)} alt={'Foto '+(i+1)} style={{width:i===0?200:120,height:i===0?200:120,objectFit:'cover',borderRadius:8,background:'#EEE'}}/>)}</div>}
         {zeile('Über mich',form.kurz_bio)}
         {zeile('Kurztext für Reiseseite und PDF',form.kurztext_reise)}
         {zeile('Beruf',form.beruf)}
@@ -2394,6 +2406,44 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
       if(!r.profil||r.profil.whisperer_id!==wid) throw new Error('Antwort ohne passendes Profil — Formular bleibt gesperrt.');
       const f=niriForm(r.profil);setProfil(r.profil);setOrig(f);setForm(f);
     }catch(e){if(nr===lauf.current)fehler(e);}finally{setBusy('');}
+  };
+  // v0.38.0 (c Auftrag 20, WF-NIRI v1.0.4): gespeicherte Fotos geschützt über niri-foto-laden statt per Drive-Link.
+  // Ein Aufruf je Foto, streng nacheinander (jeder liest den Tab „Whisperer“, L-WW-215), erst wenn Fotos sichtbar sind,
+  // Puffer für die Sitzung. Noch nicht gespeicherte Uploads stehen nicht in der Zeile → weiter der WF1-Link.
+  const fotoPuffer=useRef({});                    // 'wid|foto_id' → {src} | {laeuft} | {err}
+  const fotoKette=useRef(Promise.resolve());
+  const wahlRef=useRef('');wahlRef.current=wahl;
+  const[,setFotoTakt]=useState(0);
+  const holeFoto=async(wid,id)=>{
+    const headers={'Content-Type':'application/json'};if(headerName&&headerValue)headers[headerName]=headerValue;
+    const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),NIRI_TIMEOUT);
+    try{
+      let res,blob;
+      try{res=await fetch(niriBaseFrom(apiBase)+'/niri-foto-laden',{method:'POST',headers,signal:ctl.signal,body:JSON.stringify({user_id:userId,whisperer_id:wid,foto_id:id})});blob=await res.blob();}
+      catch(e){throw new Error(e.name==='AbortError'?'Zeitlimit erreicht.':'Verbindung abgebrochen.');}
+      if(res.ok&&blob.size>0&&/^image\/(jpeg|png)/.test(blob.type)) return URL.createObjectURL(blob);
+      const d=safeJson(await blob.text(),null);const code=(d&&d.fehler)||'';
+      throw new Error((code?(NIRI_FEHLER[code]||'Fehler.'):'Antwort ohne Bild.')+' (HTTP '+res.status+(code?', '+code:'')+')');
+    }finally{clearTimeout(t);}
+  };
+  const reiheFoto=(wid,id)=>{
+    const k=wid+'|'+id,pf=fotoPuffer.current;if(pf[k])return;
+    pf[k]={laeuft:true};setFotoTakt(n=>n+1);
+    fotoKette.current=fotoKette.current.then(async()=>{
+      if(wahlRef.current!==wid){delete pf[k];return;}
+      try{pf[k]={src:await holeFoto(wid,id)};}catch(e){pf[k]={err:e.message};}
+      setFotoTakt(n=>n+1);
+    });
+  };
+  const fotoGespeichert=!mock&&profil?niriArr(profil.profilfoto_urls_json).map(niriFotoId).filter(Boolean):[];
+  const fotosSichtbar=!!form&&(!!auf.fotos||vorschau);
+  useEffect(()=>{if(fotosSichtbar&&profil)fotoGespeichert.forEach(id=>reiheFoto(profil.whisperer_id,id));},[fotosSichtbar,profil]);
+  useEffect(()=>()=>{Object.values(fotoPuffer.current).forEach(b=>{if(b.src)URL.revokeObjectURL(b.src);});},[]);
+  const fotoBild=u=>{
+    const id=niriFotoId(u);
+    if(!id||!fotoGespeichert.includes(id)) return {src:toEmbedUrl(u)};
+    const k=wahl+'|'+id,b=fotoPuffer.current[k]||{laeuft:true};
+    return b.err?{...b,nochmal:()=>{delete fotoPuffer.current[k];reiheFoto(wahl,id);}}:b;
   };
   const mitRueckfrage=tun=>geaendert?setFrage({text:'Ungespeicherte Änderungen an '+wahl+' verwerfen?',ja:'Verwerfen',tun}):tun();
   const umschaltenMock=an=>mitRueckfrage(()=>{leeren();setWahl('');setListe(null);setNeu(null);setDublette('');setMsg(null);setFrage(null);setMockFehler('');lsSet('niriMock',an?'1':'0');setMock(an);});
@@ -2583,7 +2633,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
         <Section title="Fotos und Rechte" icon="📷" {...klapp('fotos')}>
           <Field label="Profilfotos" badge="PFLICHT" hint="1–3 Fotos, das erste ist das Hauptfoto">
             {mock?<div style={{fontSize:12,color:'#7A5A00',background:'var(--yellow)',padding:'4px 8px',borderRadius:4,marginBottom:8}}>Mock-Modus: Upload ist abgeschaltet, Reihenfolge und Entfernen sind testbar.</div>:null}
-            <ProfilfotoUploader value={form.fotos} max={3} disabled={!!speicherGrund||beschaeftigt} uploadFn={mock?async()=>{throw new Error('Upload im Mock-Modus abgeschaltet');}:uploadFn} onChange={v=>setForm(f=>({...f,fotos:v,rechte:niriRechteFuer(v,f.rechte)}))}/>
+            <ProfilfotoUploader value={form.fotos} bildFn={fotoBild} max={3} disabled={!!speicherGrund||beschaeftigt} uploadFn={mock?async()=>{throw new Error('Upload im Mock-Modus abgeschaltet');}:uploadFn} onChange={v=>setForm(f=>({...f,fotos:v,rechte:niriRechteFuer(v,f.rechte)}))}/>
           </Field>
           {rechte.map((r,i)=><div key={(r.foto_id||'x')+i} data-niri-recht={r.foto_id} style={{...reihe,alignItems:'flex-start',borderTop:'1px solid #EEE',paddingTop:10}}>
             <Field label={'Foto '+(i+1)+': Urheber'} badge="PFLICHT" half><TI value={niriStr(r.urheber)} onChange={v=>setRecht(i,'urheber',v)}/></Field>
@@ -2625,7 +2675,7 @@ function NiriVerwaltung({sichtbar,apiBase,headerName,headerValue,userId,regionen
         {frage&&<div style={{marginTop:10,padding:'10px 12px',borderRadius:6,border:'1px solid var(--coral)',background:'#FFF7F3',fontSize:13}} data-niri-frage-unten="1">Rückfrage siehe oben unter der Liste.</div>}
       </div>
     </div>}
-    {vorschau&&form&&<NiriVorschau form={form} regionLabel={regionLabel} onClose={()=>setVorschau(false)}/>}
+    {vorschau&&form&&<NiriVorschau bildFn={fotoBild} form={form} regionLabel={regionLabel} onClose={()=>setVorschau(false)}/>}
   </div>;
 }
 
@@ -5851,7 +5901,7 @@ function App(){
     <div style={{background:'var(--white)',borderBottom:'3px solid var(--sage)',padding:'16px 24px',...(splitActive?{paddingRight:SPLIT_PAD_RIGHT}:{}),display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
       <div>
         <div style={{fontFamily:"'Playfair Display',Georgia,serif",fontSize:22,color:'var(--sage)',fontWeight:700}}>WHISPERED WAYS</div>
-        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.37.0 (Niri, Runde 2)</div>
+        <div style={{fontSize:12,color:'#999',marginTop:2}}>Whisperer Onboarding — v0.38.0 (Niri, Runde 2)</div>
       </div>
       <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
         <div style={{fontSize:11,color:'#999'}}>ID: {entwurfId||'—'}</div>
@@ -6772,9 +6822,9 @@ function App(){
         headerValue={authHeaderValue}
         onChanged={(neu)=>setFreigabe(p=>({...p,seo_title:neu||p.seo_title}))}
       />}
-      {/* v0.35.0 (Auftrag 6B, Teil C): Runde 2 einladen und Rückmeldungen — nur admin. */}
+      {/* v0.35.0 (Auftrag 6B, Teil C): Runde 2 einladen und Rückmeldungen — nur admin. v0.38.0: Rückmeldungen auch bei Status live. */}
       {!showJson&&tab==='korrektur'&&titelSichtbar&&<Runde2Einladen key={'r2-'+freigabe.reise_id} reiseId={freigabe.reise_id} status={freigabe.status} pdfUrl={freigabe.kandidat_pdf_url} userId={currentUserId} apiBase={apiBase} headerName={authHeaderName} headerValue={authHeaderValue}/>}
-      {!showJson&&tab==='korrektur'&&role==='admin'&&korrekturErlaubt&&<RueckmeldungenBlock key={'rm-'+freigabe.reise_id} reiseId={freigabe.reise_id} userId={currentUserId} apiBase={apiBase} headerName={authHeaderName} headerValue={authHeaderValue}/>}
+      {!showJson&&tab==='korrektur'&&titelSichtbar&&(korrekturErlaubt||freigabe.status==='live')&&<RueckmeldungenBlock key={'rm-'+freigabe.reise_id} reiseId={freigabe.reise_id} userId={currentUserId} apiBase={apiBase} headerName={authHeaderName} headerValue={authHeaderValue}/>}
       {!showJson&&tab==='korrektur'&&(korrekturErlaubt
         ?<EndredaktionTab
           key={freigabe.reise_id}
