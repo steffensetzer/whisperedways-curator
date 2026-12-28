@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Deine Reise abstimmen – Whispered Ways</title>
-<!-- Korrekturseite Runde 2, v1.0 (Auftrag b 6B, Teil B). Kontrakt Nora Runde 2 §3/§4, WF-NORA-R2 v1.0.
+<!-- Korrekturseite Runde 2, v1.1 (Auftrag b 6B, Teil B; Auftrag b 8: Knopf „Hilfe“, Markierungsband L-WW-225, Wasserzeichen nicht markierbar). Kontrakt Nora Runde 2 §3/§4, WF-NORA-R2 v1.0.
      Eigene Datei außerhalb des Curators. Der Link-Token steht nur in der Adresse und im Body der Aufrufe, nie im Browserspeicher. -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
@@ -20,6 +20,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--sage);background:#fff;color:var(--sage-dark);border-radius:6px;padding:6px 12px;font-weight:600}
 button:hover:not(:disabled){background:var(--sage-light)}
 button:disabled{opacity:.5;cursor:not-allowed}
+a.knopf{display:inline-block;border:1px solid var(--sage);background:#fff;color:var(--sage-dark);border-radius:6px;padding:6px 12px;font-weight:600;text-decoration:none}
+a.knopf:hover{background:var(--sage-light)}
 button.haupt{background:var(--sage-dark);border-color:var(--sage-dark);color:#fff}
 button.haupt:hover:not(:disabled){background:#3E4B37}
 button.weg{border-color:transparent;background:none;color:var(--coral-dark);padding:4px 6px}
@@ -42,6 +44,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,3fr) minmax
 .seite canvas{display:block;width:100%;height:100%}
 .textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;-webkit-text-size-adjust:none;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0}
 .textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%}
+.textLayer span.wz{pointer-events:none;-webkit-user-select:none;user-select:none}
 .textLayer ::selection{background:rgba(224,122,95,.35)}
 .marke{position:absolute;right:-22px;width:24px;height:24px;border-radius:12px;border:2px solid #fff;background:var(--coral-dark);color:#fff;font-size:12px;font-weight:700;padding:0;line-height:18px;z-index:3}
 .marke:hover:not(:disabled){background:var(--ink)}
@@ -91,6 +94,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 'use strict';
 (function(){
 const API='https://n8n-ww.fanbuch.de/webhook/';
+const HILFE='https://whisperedways.com/anleitung-korrektur/';
 const WORKER='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 const TOKEN=(new URLSearchParams(location.search).get('t')||'').trim();
 const ZEIT={'r2-nora':300000};
@@ -197,7 +201,9 @@ async function maleSeite(i,nr){
     const dpr=Math.min(2,devicePixelRatio||1),c=h('canvas');c.width=Math.floor(v.width*dpr);c.height=Math.floor(v.height*dpr);
     s.job=pg.render({canvasContext:c.getContext('2d'),viewport:v,transform:dpr===1?null:[dpr,0,0,dpr,0,0]});
     s.el.prepend(c);s.canvas=c;await s.job.promise;
-    if(!s.tl){const tl=h('div',{class:'textLayer'});tl.style.setProperty('--scale-factor',v.scale);s.el.append(tl);s.tl=tl;await pdfjsLib.renderTextLayer({textContentSource:await pg.getTextContent(),container:tl,viewport:v,textDivs:[]}).promise;}
+    if(!s.tl){const tl=h('div',{class:'textLayer'});tl.style.setProperty('--scale-factor',v.scale);s.el.append(tl);s.tl=tl;await pdfjsLib.renderTextLayer({textContentSource:await pg.getTextContent(),container:tl,viewport:v,textDivs:[]}).promise;
+      tl.querySelectorAll('span').forEach(x=>{if(/rotate\(/.test(x.style.transform))x.classList.add('wz');});  // gedrehter Text = Wasserzeichen „ENTWURF“: beim Markieren ignorieren
+      if(nr===P.lauf&&Z.eintraege.some(x=>x.id===Z.aktiv&&+x.seite===i+1))marken();}
   }catch(e){if(e&&e.name!=='RenderingCancelledException'){s.fertig=false;console.warn('Seite',i+1,e.message);}}
 }
 function raeume(i){const s=P.seiten[i];if(!s||!s.canvas)return;if(s.job)s.job.cancel();s.canvas.width=0;s.canvas.remove();s.canvas=null;s.fertig=false;}  // Speicher bei bilderreichen PDFs
@@ -217,12 +223,19 @@ function aktuelleSeite(){if(!P.seiten.length)return 1;const b=$('pdf').getBoundi
 function sichtbar(nr){const s=P.seiten[nr-1];if(!s)return '';const p=s.el.getBoundingClientRect(),b=$('pdf').getBoundingClientRect(),o=Math.max(p.top,b.top,0),u=Math.min(p.bottom,b.bottom,innerHeight);const z=y=>Math.max(0,Math.min(100,Math.round((y-p.top)/p.height*100)));return z(o)+'%-'+z(u)+'%';}
 function woBinIch(){if(!P.seiten.length)return;const n=aktuelleSeite(),t=P.tag[n-1];$('wo').textContent='Seite '+n+' von '+P.seiten.length+(t?' · Tag '+t:'');}
 const bereichZahl=b=>{const m=/(\d+)%?\s*[-–]\s*(\d+)/.exec(str(b));return m?[+m[1],+m[2]]:[0,8];};
+// „bereich“ ist auf ganze Prozent gerundet (1 % ≈ halbe Zeile). Für die Anzeige auf die Textzeilen im PDF einrasten; gespeichert wird unverändert.
+function bandLage(s,e,a,b){
+  if(!s.tl||!/\d/.test(str(e.bereich))||!['korrektur','anmerkung_stelle'].includes(e.art))return [a,b];
+  const p=s.el.getBoundingClientRect();let o=Infinity,u=-Infinity;
+  s.tl.querySelectorAll('span:not(.wz)').forEach(x=>{if(!x.textContent.trim())return;const q=x.getBoundingClientRect(),t=(q.top-p.top)/p.height*100,f=(q.bottom-p.top)/p.height*100;if(t>=a-.6&&f<=b+.6){o=Math.min(o,t);u=Math.max(u,f+(f-t)*.15);}});
+  return u>o?[o,u]:[a,b];
+}
 function marken(){
   document.querySelectorAll('.marke,.band').forEach(x=>x.remove());const belegt={};
   Z.eintraege.forEach((e,i)=>{const s=P.seiten[+e.seite-1];if(!s)return;const[a,b]=bereichZahl(e.bereich);
     let y=e.art==='anmerkung_seite'?Math.min(a+2,95):(a+b)/2;(belegt[e.seite]=belegt[e.seite]||[]);while(belegt[e.seite].some(q=>Math.abs(q-y)<3))y+=3;belegt[e.seite].push(y);
     const m=h('button',{class:'marke',type:'button',title:ART[e.art]||'Eintrag','aria-label':'Eintrag '+(i+1)+' anzeigen',onclick:()=>waehle(e.id,'liste')},i+1);m.style.top='calc('+Math.min(y,98)+'% - 12px)';s.el.append(m);
-    if(Z.aktiv===e.id){const d=h('div',{class:'band'});d.style.top=a+'%';d.style.height=Math.max(1,b-a)+'%';s.el.append(d);}
+    if(Z.aktiv===e.id){const d=h('div',{class:'band'});const[o,u]=bandLage(s,e,a,b);d.style.top=o+'%';d.style.height=Math.max(1,u-o)+'%';s.el.append(d);}
   });
 }
 function waehle(id,ziel){
@@ -406,7 +419,7 @@ function zeichneAlles(){zeichneLeiste();$('schluss').hidden=Z.lesen;zeichneFormu
 function baue(){
   const d=Z.d,bis=new Date(d.gueltig_bis);
   fuelle($('app'),
-    h('header',{},h('div',{class:'t'},h('h1',{},d.reise_titel||'Deine Reise'),h('div',{class:'hint'},'Entwurf zur Abstimmung'+(isNaN(bis)?'':' · Link gültig bis '+bis.toLocaleDateString('de-DE')))),h('div',{class:'reihe',style:'margin:0'},h('span',{id:'stand',role:'status'}),h('button',{id:'schluss',type:'button',class:'haupt',onclick:abschluss},'Abschließen und senden'))),
+    h('header',{},h('div',{class:'t'},h('h1',{},d.reise_titel||'Deine Reise'),h('div',{class:'hint'},'Entwurf zur Abstimmung'+(isNaN(bis)?'':' · Link gültig bis '+bis.toLocaleDateString('de-DE')))),h('div',{class:'reihe',style:'margin:0'},h('span',{id:'stand',role:'status'}),h('a',{class:'knopf',href:HILFE,target:'_blank',rel:'noopener noreferrer',referrerPolicy:'no-referrer',title:'Anleitung in neuem Tab öffnen'},'Hilfe'),h('button',{id:'schluss',type:'button',class:'haupt',onclick:abschluss},'Abschließen und senden'))),
     h('div',{id:'sperrleiste',class:'leiste',role:'status',hidden:true}),
     h('div',{id:'schmal',class:'leiste'},'Zum Korrigieren brauchst du einen Computer oder ein Tablet im Querformat. Hier kannst du lesen und allgemeine Anmerkungen schreiben. ',h('a',{href:'mailto:?subject='+encodeURIComponent('Mein Link zur Reise-Abstimmung')+'&body='+encodeURIComponent(location.href)},'Link an mich selbst mailen')),
     h('main',{},
